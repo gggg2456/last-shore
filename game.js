@@ -131,6 +131,10 @@ const state = {
   stats: { health: 100, hunger: 88, thirst: 82, energy: 100, warmth: 100 },
   inv: { wood: 0, stone: 0, fiber: 0, coconut: 1, berries: 2, fish: 0, cookedFish: 0, meat: 0, cookedMeat: 0, herb: 0, water: 0, cleanWater: 0, blackbox: 0, coil: 0, battery: 0, fuel: 0, spark: 0 },
   tools: { axe: false, spear: false, waterskin: false },
+  // 工具耐久：用坏后 tools[id] 置 false，需要重新制作。crafted 记录"曾经做过"，避免任务回退。
+  toolDur: { axe: 0, spear: 0, waterskin: 0 },
+  toolMaxDur: { axe: 100, spear: 120, waterskin: 80 },
+  crafted: { axe: false, spear: false, waterskin: false },
   story: { blackbox: false, coil: false, battery: false, fuel: false, spark: false, camp: false, cave: false, radio: false },
   currentIsland: 0,
   visited: [true, false, false, false, false, false],
@@ -193,18 +197,22 @@ const NODE_DEFS = {
 };
 
 const RECIPES = [
-  { id: 'axe', name: '石斧', icon: '🪓', kind: '工具', desc: '显著提高伐木收益，是荒岛上的第一件工具。', cost: { wood: 3, stone: 2, fiber: 1 }, once: true },
-  { id: 'spear', name: '长矛', icon: '🔱', kind: '工具', desc: '削尖的木矛。站在水边时可以捕鱼。', cost: { wood: 2, stone: 1, fiber: 2 }, once: true },
-  { id: 'waterskin', name: '水囊', icon: '🧴', kind: '容器', desc: '装下一份生水带回营地，可在篝火旁烧开。', cost: { fiber: 3, coconut: 2 }, once: true },
+  { id: 'axe', name: '石斧', icon: '🪓', kind: '工具', desc: '显著提高伐木收益，是荒岛上的第一件工具。会磨损，耐久用尽即损坏。', cost: { wood: 3, stone: 2, fiber: 1 }, once: true },
+  { id: 'spear', name: '长矛', icon: '🔱', kind: '工具', desc: '削尖的木矛。站在水边时可以捕鱼，也能用来对抗野兽。会磨损。', cost: { wood: 2, stone: 1, fiber: 2 }, once: true },
+  { id: 'waterskin', name: '水囊', icon: '🧴', kind: '容器', desc: '装下一份生水带回营地，可在篝火旁烧开。会磨损，耐久用尽即损坏。', cost: { fiber: 3, coconut: 2 }, once: true },
   { id: 'campfire', name: '篝火', icon: '🔥', kind: '建筑', desc: '取暖、照明、烤鱼和烧水。会持续消耗木柴。', cost: { wood: 5, stone: 3 } },
   { id: 'shelter', name: '庇护所', icon: '⛺', kind: '建筑', desc: '抵挡夜里的风寒，夜晚可以睡到清晨。', cost: { wood: 7, fiber: 4 } },
   { id: 'beacon', name: '无线电烽火台', icon: '🗼', kind: '求救', desc: '带回黑匣子、线圈和蓄电池，在北部信号高地组装无线电并点燃烽火。', cost: { wood: 9, stone: 5, fiber: 3 } }
 ];
 
+const TOOL_NAMES = { axe: '石斧', spear: '长矛', waterskin: '水囊' };
+// 每次使用消耗的耐久：砍树 2 / 长矛攻击 3 / 叉鱼 2 / 水囊取水 4
+const TOOL_WEAR = { chop: 2, attack: 3, fish: 2, fill: 4 };
+
 const QUESTS = [
   { id: 'wreck', text: '搜索残骸，取回黑匣子', test: () => state.story.blackbox },
   { id: 'wood', text: '收集 5 份木材', test: () => state.totalWood >= 5 },
-  { id: 'axe', text: '制作一把石斧', test: () => state.tools.axe },
+  { id: 'axe', text: '制作一把石斧', test: () => state.crafted.axe || state.tools.axe },
   { id: 'fire', text: '点燃一堆篝火', test: () => fires.some(f => f.fuel > 0) },
   { id: 'camp', text: '在雾林岛调查旧营地', test: () => state.story.coil },
   { id: 'cave', text: '在环礁岛搜索海蚀洞', test: () => state.story.battery },
@@ -813,6 +821,45 @@ function removeItem(id, n = 1) {
   return true;
 }
 
+// 工具磨损：耐久归零即损坏，从工具包移除，需要重新制作。
+function damageTool(id, amount) {
+  const max = state.toolMaxDur[id] || 0;
+  if (!max || !state.tools[id] || amount <= 0) return;
+  // 兜底：拥有工具却没有耐久数据时（异常状态）按满耐久处理，避免出现"永不磨损"的工具
+  if (!(state.toolDur[id] > 0)) state.toolDur[id] = max;
+
+  const before = state.toolDur[id];
+  const after = Math.max(0, before - amount);
+  state.toolDur[id] = after;
+  invDirty = true;
+
+  if (after > 0 && after <= max * 0.2 && before > max * 0.2) {
+    log(`你的${TOOL_NAMES[id]}快撑不住了，再磨几下就要坏。`, 'warn');
+  }
+  if (after <= 0) {
+    state.tools[id] = false;
+    state.toolDur[id] = 0;
+    log(`咔嚓——你的${TOOL_NAMES[id]}彻底损坏了！需要重新制作。`, 'bad');
+    floatText(state.player.x, state.player.y - 32, '工具损坏！', '#e58a72');
+    state.shake = Math.max(state.shake, 0.14);
+  }
+  renderToolBadges();
+}
+
+// HUD 上的工具徽章：耐久数字按 蓝 / 黄 / 红 三档着色（≤50% 黄，≤20% 红）
+function renderToolBadges() {
+  const box = $('tools');
+  if (!box) return;
+  const html = Object.keys(TOOL_NAMES).filter(k => state.tools[k]).map(k => {
+    const dur = Math.ceil(state.toolDur[k]);
+    const max = state.toolMaxDur[k];
+    const pct = max ? dur / max : 0;
+    const tone = pct <= 0.2 ? 'low' : (pct <= 0.5 ? 'warn' : 'ok');
+    return `<span class="tool-badge" title="${TOOL_NAMES[k]} 耐久 ${dur}/${max}">${TOOL_NAMES[k]} <b class="dur ${tone}">${dur}</b></span>`;
+  }).join('');
+  box.innerHTML = html || '<span class="tool-badge" style="opacity:.45">暂无工具</span>';
+}
+
 function canPay(cost) {
   return Object.keys(cost).every(k => (state.inv[k] || 0) >= cost[k]);
 }
@@ -843,10 +890,7 @@ function renderInventory() {
   for (let i = entries.length; i < 8; i++) html += '<div class="slot empty">·</div>';
   box.innerHTML = html;
   invDirty = false;
-
-  const toolNames = { axe: '石斧', spear: '长矛', waterskin: '水囊' };
-  const badges = Object.keys(state.tools).filter(k => state.tools[k]).map(k => `<span class="tool-badge">${toolNames[k]}</span>`).join('');
-  $('tools').innerHTML = badges || '<span class="tool-badge" style="opacity:.45">暂无工具</span>';
+  renderToolBadges();
 }
 
 function buildQuestList() {
@@ -1088,6 +1132,7 @@ function attackEnemy(e) {
   if (walkableAt(nx, e.y)) e.x = nx;
   if (walkableAt(e.x, ny)) e.y = ny;
   floatText(e.x, e.y - 24, spear ? '-2' : '-1', '#f0c078');
+  if (spear) damageTool('spear', TOOL_WEAR.attack);
   if (e.hp <= 0) {
     e.dead = true;
     state.kills++;
@@ -1241,17 +1286,20 @@ function gatherNode(n) {
   if (n.uses <= 0) return;
   const p = state.player;
   p.dir = Math.atan2(n.y - p.y, n.x - p.x);
+  // 先记住这一下有没有用斧头：奖励按本次挥砍结算，磨损放到结算之后再扣，
+  // 避免"斧头正好在这一次砍断"导致这次拿不到加成。
+  const axeSwing = !!state.tools.axe && (n.type === 'palm' || n.type === 'tree');
   let energy = NODE_DEFS[n.type].energy;
-  if (state.tools.axe && (n.type === 'palm' || n.type === 'tree')) energy -= 2;
+  if (axeSwing) energy -= 2;
   state.stats.energy = clamp(state.stats.energy - energy, 0, 100);
   n.uses--;
   if (n.type === 'palm') {
-    const amount = state.tools.axe ? 3 : 2;
+    const amount = axeSwing ? 3 : 2;
     addItem('wood', amount);
     if (Math.random() < 0.38) addItem('coconut', 1);
     log(`你从椰子树上取下 ${amount} 份木材` + (state.inv.coconut > 0 ? '，还收获了一颗椰子。' : '。'));
   } else if (n.type === 'tree') {
-    const amount = state.tools.axe ? 4 : 3;
+    const amount = axeSwing ? 4 : 3;
     addItem('wood', amount);
     addItem('fiber', 1);
     log(`你砍下 ${amount} 份木材，剥下一些植物纤维。`);
@@ -1270,6 +1318,7 @@ function gatherNode(n) {
     addItem('herb', 1);
     log('你采到一株草药，气味苦涩但让人安心。');
   }
+  if (axeSwing) damageTool('axe', TOOL_WEAR.chop);
   if (n.uses <= 0) {
     if (NODE_DEFS[n.type].regrow > 0) n.regrowAt = state.gameTime + NODE_DEFS[n.type].regrow;
     else n.dead = true;
@@ -1333,6 +1382,7 @@ function drinkPond() {
   if (state.tools.waterskin && state.inv.water < 3) {
     addItem('water', 1);
     log('你把水囊浸进池塘，灌了一份生水。生水最好烧开再喝。');
+    damageTool('waterskin', TOOL_WEAR.fill);
     return;
   }
   state.stats.thirst = clamp(state.stats.thirst + 27, 0, 100);
@@ -1355,6 +1405,7 @@ function fish() {
   if (Math.random() < 0.72) {
     addItem('fish', 1);
     log('长矛刺入浅水，你叉到了一条鱼。记得烤熟再吃。', 'good');
+    damageTool('spear', TOOL_WEAR.fish);
   } else {
     log('鱼尾一摆，从矛尖下滑走了。', 'warn');
   }
@@ -1866,7 +1917,10 @@ function craft(id) {
   if (id === 'axe' || id === 'spear' || id === 'waterskin') {
     pay(r.cost);
     state.tools[id] = true;
+    state.crafted[id] = true;
+    state.toolDur[id] = state.toolMaxDur[id];
     log(`你制作了${r.name}。${r.id === 'axe' ? '现在砍树会轻松很多。' : r.id === 'spear' ? '去水边试试叉鱼。' : '可以装水带走了。'}`, 'good');
+    renderToolBadges();
     renderCraft();
     return;
   }
@@ -2769,6 +2823,64 @@ function drawBeacon() {
   ctx.restore();
 }
 
+// 在玩家身上画出持有的工具；耐久低于 20% 时工具泛红并闪烁。
+// 坐标与 drawPlayer 的身体同一个本地空间（角色是正面站立的精灵，不做朝向旋转）。
+function drawHeldTools(p) {
+  const swing = p.moving ? Math.sin(p.walk) : Math.sin(tNow * 1.7) * 0.35;
+  const isLow = k => state.tools[k] && state.toolDur[k] <= state.toolMaxDur[k] * 0.2;
+  const glow = k => {
+    if (!isLow(k)) return;
+    ctx.shadowColor = 'rgba(229,138,114,.95)';
+    ctx.shadowBlur = 5 + Math.abs(Math.sin(tNow * 6)) * 4;
+  };
+
+  // 长矛：右手斜握在身侧
+  if (state.tools.spear) {
+    const low = isLow('spear');
+    ctx.save();
+    ctx.translate(10, -18);
+    ctx.rotate(swing * 0.055);
+    glow('spear');
+    ctx.strokeStyle = low ? '#7e4134' : '#9b7a4e'; ctx.lineWidth = 2.3;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(12, 22); ctx.stroke();
+    ctx.fillStyle = low ? '#c96a55' : '#c7c9bd';
+    ctx.beginPath(); ctx.moveTo(12, 22); ctx.lineTo(15, 27); ctx.lineTo(10, 25); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  // 石斧：左手提着
+  if (state.tools.axe) {
+    const low = isLow('axe');
+    ctx.save();
+    ctx.translate(-10, -13);
+    ctx.rotate(-swing * 0.06);
+    glow('axe');
+    ctx.strokeStyle = low ? '#7e4134' : '#9b7a4e'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-6, 11); ctx.stroke();
+    ctx.fillStyle = low ? '#c96a55' : '#8f9388';
+    ctx.beginPath(); ctx.moveTo(-6, 11); ctx.lineTo(-12, 8); ctx.lineTo(-10, 15); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  // 水囊：挂在左侧腰间，装着水时露出水珠
+  if (state.tools.waterskin) {
+    const low = isLow('waterskin');
+    ctx.save();
+    ctx.translate(-8, -4);
+    glow('waterskin');
+    ctx.fillStyle = low ? '#b95a47' : '#8e6b45';
+    ctx.beginPath(); ctx.ellipse(0, 0, 4.6, 6.4, 0.18, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = low ? '#e5a08c' : '#c9a978'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(-4.4, -4.4); ctx.lineTo(4.2, -3.2); ctx.stroke();
+    ctx.fillStyle = '#5b402b'; ctx.fillRect(-1, -8, 2, 3);
+    if ((state.inv.water || 0) > 0 || (state.inv.cleanWater || 0) > 0) {
+      ctx.fillStyle = '#5fb3c4';
+      ctx.beginPath(); ctx.arc(0, 1.2, 1.8, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
 function drawPlayer() {
   const p = state.player;
   const sit = state.resting;
@@ -2836,19 +2948,8 @@ function drawPlayer() {
   ctx.beginPath(); ctx.moveTo(-1.8, -20.8 + breathe * 0.5); ctx.lineTo(1.8, -20.8 + breathe * 0.5); ctx.stroke();
   ctx.fillStyle = '#2c211a';
   ctx.beginPath(); ctx.arc(Math.cos(p.dir) * 3.8, -23 + breathe * 0.5 + Math.sin(p.dir) * 1.4, 1.1, 0, Math.PI * 2); ctx.fill();
-  // 工具
-  if (state.tools.spear) {
-    ctx.strokeStyle = '#9b7a4e'; ctx.lineWidth = 2.3;
-    ctx.beginPath(); ctx.moveTo(10, -20); ctx.lineTo(22, 2); ctx.stroke();
-    ctx.fillStyle = '#c7c9bd';
-    ctx.beginPath(); ctx.moveTo(22, 2); ctx.lineTo(25, 7); ctx.lineTo(20, 5); ctx.closePath(); ctx.fill();
-  }
-  if (state.tools.axe) {
-    ctx.strokeStyle = '#9b7a4e'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(-10, -13); ctx.lineTo(-16, -2); ctx.stroke();
-    ctx.fillStyle = '#8f9388';
-    ctx.beginPath(); ctx.moveTo(-16, -2); ctx.lineTo(-22, -5); ctx.lineTo(-20, 2); ctx.closePath(); ctx.fill();
-  }
+  // 工具（斧头 / 长矛 / 水囊，含低耐久红光）
+  drawHeldTools(p);
   ctx.restore();
 }
 
