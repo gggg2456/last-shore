@@ -71,6 +71,7 @@ let dock = null;
 let storySites = [];
 let enemies = [];
 let rocks = [];
+let particles = [];
 let seed = 20261103;
 let tNow = 0;
 let lastTime = performance.now();
@@ -118,6 +119,132 @@ function fbm(x, y) {
   return noise(x, y) * 0.55 + noise(x * 2.03 + 5, y * 2.03 + 9) * 0.3 + noise(x * 4.1 + 13, y * 4.1 + 3) * 0.15;
 }
 
+/* --------------------------- 音效（Web Audio，首次交互后初始化） --------------------------- */
+
+const Sfx = {
+  ctx: null,
+  master: null,
+  ready: false,
+  muted: false,
+  ambient: null,
+  ambientGain: null,
+  ambientOn: false,
+
+  init() {
+    if (this.ready) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    try {
+      this.ctx = new AC();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.9;
+      this.master.connect(this.ctx.destination);
+      this.ready = true;
+      this.syncButton();
+    } catch (e) {
+      this.ready = false;
+    }
+  },
+
+  resume() {
+    try {
+      if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+    } catch (e) { /* 忽略 */ }
+  },
+
+  tone(type, f0, f1, dur, vol) {
+    if (!this.ready || this.muted) return;
+    try {
+      const t = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(gain);
+      gain.connect(this.master);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    } catch (e) { /* 忽略 */ }
+  },
+
+  chop() { this.tone('triangle', 150, 40, 0.1, 0.35); },
+  hurt() { this.tone('sawtooth', 300, 100, 0.2, 0.3); },
+
+  ambientStart() {
+    if (!this.ready || this.ambient) return;
+    try {
+      const ctx = this.ctx;
+      const len = Math.floor(ctx.sampleRate * 2);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 400;
+      const g = ctx.createGain();
+      g.gain.value = 0;
+      src.connect(lp);
+      lp.connect(g);
+      g.connect(this.master);
+      src.start();
+      g.gain.setTargetAtTime(0.05, ctx.currentTime, 0.25);
+      this.ambient = src;
+      this.ambientGain = g;
+    } catch (e) { this.ambient = null; }
+  },
+
+  ambientStop() {
+    if (!this.ambient) return;
+    const src = this.ambient;
+    const g = this.ambientGain;
+    this.ambient = null;
+    this.ambientGain = null;
+    try {
+      g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.18);
+      setTimeout(() => { try { src.stop(); } catch (e) { /* 已停 */ } }, 600);
+    } catch (e) { /* 忽略 */ }
+  },
+
+  ambientTick(on) {
+    if (!this.ready) return;
+    if (on && !this.ambientOn) {
+      this.ambientOn = true;
+      this.ambientStart();
+    } else if (!on && this.ambientOn) {
+      this.ambientOn = false;
+      this.ambientStop();
+    }
+  },
+
+  toggleMute() {
+    this.setMuted(!this.muted);
+  },
+
+  setMuted(m) {
+    this.muted = !!m;
+    try {
+      if (this.master) this.master.gain.value = this.muted ? 0 : 0.9;
+    } catch (e) { /* 忽略 */ }
+    try { localStorage.setItem('island_muted', this.muted ? '1' : '0'); } catch (e) { /* 忽略 */ }
+    this.syncButton();
+  },
+
+  syncButton() {
+    const btn = document.getElementById('muteBtn');
+    if (!btn) return;
+    btn.textContent = this.muted ? '🔇' : '🔊';
+    btn.title = this.muted ? '音效已静音' : '音效已开启';
+    btn.classList.toggle('off', this.muted);
+  }
+};
+try { Sfx.muted = localStorage.getItem('island_muted') === '1'; } catch (e) { /* 忽略 */ }
+
 /* --------------------------- 状态数据 --------------------------- */
 
 const state = {
@@ -142,6 +269,8 @@ const state = {
   totalWood: 0,
   sick: false,
   poison: 0,
+  suffocate: false,
+  cargoTimer: 0,
   rockTimer: 15,
   resting: false,
   hillFound: false,
@@ -553,8 +682,8 @@ function spawnEnemies(spawn) {
 
 function addEnemy(type, x, y, guard = false) {
   const def = ENEMY_DEFS[type];
-  // 雾林特色：野猪狂躁，移速 ×1.5
-  const mistRage = type === 'boar' && (ISLANDS[state.currentIsland] || ISLANDS[0]).key === 'mist' ? 1.5 : 1;
+  // 雾林特色：野猪基础略快（冲锋机制见 updateEnemies，贴脸后有冷却窗口）
+  const mistRage = type === 'boar' && (ISLANDS[state.currentIsland] || ISLANDS[0]).key === 'mist' ? 1.15 : 1;
   enemies.push({
     type, name: def.name, x, y, hp: def.hp, maxHp: def.hp,
     speed: def.speed * mistRage, aggro: def.aggro, damage: def.damage, radius: def.radius,
@@ -814,6 +943,46 @@ function floatText(x, y, text, color) {
   state.floats.push({ x, y, text, color: color || '#f4e3b8', life: 1.3, max: 1.3 });
 }
 
+// 受击血珠：5-8 个小红点向四周飞溅淡出
+function spawnBlood(x, y) {
+  const count = 5 + Math.floor(Math.random() * 4);
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 40 + Math.random() * 95;
+    particles.push({
+      x, y: y - 6,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp - 22,
+      life: 0.5 + Math.random() * 0.35,
+      max: 0.85,
+      r: 1 + Math.random() * 1.4
+    });
+  }
+}
+
+function updateParticles(dt) {
+  for (const p of particles) {
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 230 * dt;
+    p.vx *= 0.94;
+    p.life -= dt;
+  }
+  particles = particles.filter(p => p.life > 0);
+}
+
+function drawParticles() {
+  if (!particles.length) return;
+  ctx.save();
+  particles.forEach(p => {
+    const s = worldToScreen(p.x, p.y);
+    ctx.globalAlpha = clamp(p.life / p.max, 0, 1);
+    ctx.fillStyle = '#c8402f';
+    ctx.beginPath(); ctx.arc(s.x, s.y, p.r, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.restore();
+}
+
 function addItem(id, n) {
   if (!ITEMS[id] || n <= 0) return;
   state.inv[id] = (state.inv[id] || 0) + n;
@@ -948,6 +1117,7 @@ function updateHUD() {
   let tags = '';
   if (state.sick) tags += '<span class="tag">肠胃炎</span>';
   if (state.poison > 0) tags += '<span class="tag cold">中毒</span>';
+  if (state.suffocate) tags += '<span class="tag cold">窒息</span>';
   if (state.bleed > 0) tags += '<span class="tag cold">流血</span>';
   if (s.warmth < 35) tags += '<span class="tag cold">失温</span>';
   if (s.energy <= 0) tags += '<span class="tag cold">力竭</span>';
@@ -1169,10 +1339,12 @@ function attackEnemy(e) {
 function hurtPlayer(amount, source) {
   if (state.phase !== 'playing' || state.invuln > 0) return;
   state.invuln = 0.9;
-  state.hurt = 0.65;
-  state.shake = Math.max(state.shake, 0.28);
+  state.hurt = 0.95;
+  state.shake = Math.max(state.shake, 0.6);
   state.stats.health = clamp(state.stats.health - amount, 0, 100);
+  spawnBlood(state.player.x, state.player.y);
   floatText(state.player.x, state.player.y - 34, `-${amount} 生命`, '#e58a72');
+  Sfx.hurt();
   log('受伤了', 'bad');
   if (amount >= 10) {
     state.bleed = Math.max(state.bleed, 5);
@@ -1206,13 +1378,17 @@ function updateEnemies(dt) {
     e.hitFlash = Math.max(0, e.hitFlash - dt);
     e.stun = Math.max(0, e.stun - dt);
     e.attackCd = Math.max(0, e.attackCd - dt);
+    e.sprintCd = Math.max(0, (e.sprintCd || 0) - dt);
     const d = dist(p.x, p.y, e.x, e.y);
     const aggroRange = e.aggro * (night ? 1.5 : 1);
     if (e.stun <= 0 && d < aggroRange) {
       e.dir = Math.atan2(p.y - e.y, p.x - e.x);
-      moveEnemy(e, dt, e.speed * (night ? 1.18 : 1));
+      // 野猪冲锋：只在拉开距离时加速；贴脸攻击后进入冷却，给玩家逃跑/反击窗口
+      const sprint = e.type === 'boar' && e.sprintCd <= 0 && d > 130;
+      moveEnemy(e, dt, e.speed * (night ? 1.18 : 1) * (sprint ? 1.5 : 1));
       if (d < e.radius + 20 && e.attackCd <= 0) {
         e.attackCd = e.type === 'boar' ? 1.35 : 1.7;
+        e.sprintCd = e.type === 'boar' ? 2.4 : 1;
         hurtPlayer(e.damage, e.name);
         const a = Math.atan2(p.y - e.y, p.x - e.x);
         const nx = p.x + Math.cos(a) * 28;
@@ -1332,7 +1508,8 @@ function gatherNode(n) {
     addItem('herb', 1);
     log('草药+1');
   }
-  if (axeSwing) damageTool('axe', TOOL_WEAR.chop);
+  if (axeSwing) { damageTool('axe', TOOL_WEAR.chop); }
+  if (n.type === 'palm' || n.type === 'tree' || n.type === 'rock') Sfx.chop();
   if (n.uses <= 0) {
     if (NODE_DEFS[n.type].regrow > 0) n.regrowAt = state.gameTime + NODE_DEFS[n.type].regrow;
     else n.dead = true;
@@ -2205,7 +2382,9 @@ function updateRocks(dt) {
     rk.t -= dt;
     if (rk.t <= 0 && !rk.hit) {
       rk.hit = true;
-      state.shake = Math.max(state.shake, 0.35);
+      state.shake = Math.max(state.shake, 0.6);
+      state.hurt = Math.max(state.hurt, 0.95);
+      Sfx.chop();
       if (dist(state.player.x, state.player.y, rk.x, rk.y) < rk.r) hurtPlayer(15, '落石');
       enemies.forEach(e => {
         if (e.dead) return;
@@ -2219,6 +2398,19 @@ function updateRocks(dt) {
     }
   }
   rocks = rocks.filter(rk => rk.t > -0.5);
+}
+
+function updateSuffocation(dt) {
+  const dark = inCargoHold() && !state.tools.torch;
+  if (!dark) { state.cargoTimer = 0; state.suffocate = false; return; }
+  state.cargoTimer += dt;
+  if (state.cargoTimer <= 10) return;
+  if (!state.suffocate) {
+    state.suffocate = true;
+    log('太黑了，你需要火把！', 'bad');
+  }
+  // 窒息：每秒 2 点，但最低保留 1 点血——摸黑走出去就有救
+  state.stats.health = Math.max(1, state.stats.health - dt * 2);
 }
 
 function update(dt) {
@@ -2250,6 +2442,9 @@ function update(dt) {
   }
 
   updateRocks(dt);
+  updateSuffocation(dt);
+  updateParticles(dt);
+  Sfx.ambientTick(!!state.tools.torch || litFireNear());
 
   updatePlayer(dt);
   updateEnemies(dt);
@@ -3323,6 +3518,19 @@ function render() {
     const hasTorch = !!state.tools.torch;
     const rr = hasTorch ? 210 : 80;
     const dark = hasTorch ? 0.74 : 0.94;
+    if (hasTorch) {
+      // 暖黄火光：随时间轻微闪烁
+      const flick = 0.92 + Math.sin(tNow * 9) * 0.05 + Math.sin(tNow * 23.7) * 0.03;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const warm = ctx.createRadialGradient(ps.x, ps.y, 10, ps.x, ps.y, 240 * flick);
+      warm.addColorStop(0, 'rgba(255,198,124,.30)');
+      warm.addColorStop(0.45, 'rgba(240,162,82,.14)');
+      warm.addColorStop(1, 'rgba(240,162,82,0)');
+      ctx.fillStyle = warm;
+      ctx.fillRect(0, 0, VW, VH);
+      ctx.restore();
+    }
     const g = ctx.createRadialGradient(ps.x, ps.y, rr * 0.16, ps.x, ps.y, rr);
     g.addColorStop(0, `rgba(0,0,0,${dark * 0.35})`);
     g.addColorStop(0.62, `rgba(0,0,0,${dark})`);
@@ -3362,6 +3570,7 @@ function render() {
     ctx.fillRect(0, 0, VW, VH);
   }
   drawFloats();
+  drawParticles();
   drawVignette();
   drawGrain();
   // 雾林：整屏浓雾
@@ -3396,6 +3605,7 @@ function endGame(won) {
   if (state.phase === 'end') return;
   state.phase = 'end';
   state.resting = false;
+  Sfx.ambientStop();
   uiModal = null;
   resetTouchInput(true);
   $('quest').classList.remove('mobile-open');
@@ -3430,6 +3640,16 @@ function closeModal() {
 /* --------------------------- 事件绑定 --------------------------- */
 
 $('startBtn').addEventListener('click', startGame);
+
+// 音效：首次点击/按键后再初始化，绕过浏览器自动播放限制
+$('muteBtn').addEventListener('click', () => {
+  Sfx.init();
+  Sfx.resume();
+  Sfx.toggleMute();
+});
+const unlockAudio = () => { Sfx.init(); Sfx.resume(); };
+window.addEventListener('pointerdown', unlockAudio, { passive: true });
+window.addEventListener('keydown', unlockAudio);
 $('restartBtn').addEventListener('click', () => location.reload());
 $('craftBtn').addEventListener('click', openCraft);
 $('restBtn').addEventListener('click', toggleRest);
@@ -3530,6 +3750,7 @@ function frame(now) {
 }
 
 applyInterfaceMode();
+Sfx.syncButton();
 resize();
 generateWorld(0);
 buildQuestList();
