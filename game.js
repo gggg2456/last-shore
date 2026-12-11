@@ -282,6 +282,10 @@ const state = {
   nightWave: 0,
   beaconWave: 0,
   kills: 0,
+  totalWoodGathered: 0,
+  totalFishCaught: 0,
+  totalDays: 0,
+  saveTimer: 0,
   fishCd: 0,
   floats: [],
   warnings: {},
@@ -753,6 +757,7 @@ function loadIsland(index) {
   state.phase = 'playing';
   refreshQuests();
   updateHUD();
+  saveGame();
 }
 
 /* --------------------------- 输入与界面 --------------------------- */
@@ -986,7 +991,7 @@ function drawParticles() {
 function addItem(id, n) {
   if (!ITEMS[id] || n <= 0) return;
   state.inv[id] = (state.inv[id] || 0) + n;
-  if (id === 'wood') state.totalWood += n;
+  if (id === 'wood') { state.totalWood += n; state.totalWoodGathered = (state.totalWoodGathered || 0) + n; }
   invDirty = true;
   const p = state.player;
   floatText(p.x, p.y - 32, '+' + n + ' ' + ITEMS[id].name);
@@ -1596,6 +1601,7 @@ function fish() {
   state.player.dir = Math.atan2(0, 1);
   if (Math.random() < 0.72) {
     addItem('fish', 1);
+    state.totalFishCaught = (state.totalFishCaught || 0) + 1;
     log('鱼+1', 'good');
     damageTool('spear', TOOL_WEAR.fish);
   } else {
@@ -2214,6 +2220,7 @@ function buildBeacon() {
   log('守 ' + RESCUE_TIME + ' 秒', 'warn');
   spawnBeaconAttackers();
   refreshQuests();
+  saveGame();
 }
 
 function spawnAround(types, center, radius) {
@@ -2418,6 +2425,12 @@ function update(dt) {
   state.clock += dt * 4.8;
   if (state.clock >= 1440) { state.clock -= 1440; state.day++; }
   state.fishCd = Math.max(0, state.fishCd - dt);
+  // 每 30 秒自动存档
+  state.saveTimer = (state.saveTimer || 0) + dt;
+  if (state.saveTimer >= 30) {
+    state.saveTimer = 0;
+    saveGame();
+  }
 
   if (state.weatherTimer > 0) state.weatherTimer -= dt;
   else changeWeather();
@@ -3580,6 +3593,103 @@ function render() {
   }
 }
 
+/* --------------------------- 存档 --------------------------- */
+
+const SAVE_KEY = 'last_shore_save';
+const END_TEXT = '刺眼的探照灯从海平线上扫来，伴随着低沉的汽笛声。你瘫坐在高地上，看着烽火台最后一根木柴烧成灰烬。救援船的舷梯放了下来……你活下来了，但那些被埋在火山灰和旧日志里的秘密，也许永远都不会有人知道了。';
+
+function saveGame() {
+  if (state.phase !== 'playing') return false;
+  try {
+    saveCurrentIsland();
+    // 深拷贝后剔除临时数据；islandCache 是 Map，序列化前转数组
+    const snap = JSON.parse(JSON.stringify(state));
+    snap.floats = [];
+    snap.warnings = {};
+    snap.saveTimer = 0;
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 1,
+      at: Date.now(),
+      state: snap,
+      islands: Array.from(islandCache.entries())
+    }));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function loadGame() {
+  let data = null;
+  try { data = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { data = null; }
+  if (!data || !data.state) return false;
+  try {
+    Object.assign(state, data.state);
+    state.floats = [];
+    state.warnings = {};
+    state.saveTimer = 0;
+    islandCache.clear();
+    (data.islands || []).forEach(entry => {
+      if (!Array.isArray(entry)) return;
+      islandCache.set(Number(entry[0]), entry[1]);
+    });
+    uiModal = null;
+    $('start').classList.add('hidden');
+    loadIsland(state.currentIsland);
+    particles = [];
+    rocks = [];
+    state.phase = 'playing';
+    updateHUD();
+    refreshQuests();
+    log('继续上局存档');
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function clearSave() {
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* 忽略 */ }
+}
+
+function hasSave() {
+  try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; }
+}
+
+function syncMenuButtons() {
+  const con = $('continueBtn');
+  const fresh = $('newGameBtn');
+  const normal = $('startBtn');
+  if (!con || !fresh || !normal) return;
+  const saved = hasSave();
+  con.classList.toggle('hidden', !saved);
+  fresh.classList.toggle('hidden', !saved);
+  normal.classList.toggle('hidden', saved);
+}
+
+function showEndModal() {
+  state.phase = 'end';
+  state.resting = false;
+  state.totalDays = state.day;
+  uiModal = null;
+  Sfx.ambientStop();
+  clearSave();
+  $('finale').classList.add('hidden');
+  $('end').classList.add('hidden');
+  $('quest').classList.remove('mobile-open');
+  $('endModalText').textContent = END_TEXT;
+  const s = state.stats;
+  const status = (s.hunger > 0 ? '没饿死' : '饿过') + '、' + (s.warmth > 0 ? '没冻死' : '冻过');
+  $('endModalStats').innerHTML = `
+    <div><b>${state.day}</b><span>存活天数</span></div>
+    <div><b>${state.kills}</b><span>击杀野兽</span></div>
+    <div><b>${state.totalWoodGathered || 0}</b><span>木材</span></div>
+    <div><b>${state.totalFishCaught || 0}</b><span>捕鱼</span></div>
+    <div><b>${Math.round(s.health)}</b><span>剩余生命</span></div>
+    <div><b>${status}</b><span>最终状态</span></div>`;
+  $('endModal').classList.remove('hidden');
+}
+
 /* --------------------------- 流程与主循环 --------------------------- */
 
 function startGame() {
@@ -3606,6 +3716,7 @@ function endGame(won) {
   state.phase = 'end';
   state.resting = false;
   Sfx.ambientStop();
+  clearSave();
   uiModal = null;
   resetTouchInput(true);
   $('quest').classList.remove('mobile-open');
@@ -3626,7 +3737,8 @@ function endGame(won) {
 function winGame() {
   if (state.phase !== 'playing') return;
   state.rescued = true;
-  endGame(true);
+  state.totalDays = state.day;
+  showEndModal();
 }
 
 function closeModal() {
@@ -3640,6 +3752,11 @@ function closeModal() {
 /* --------------------------- 事件绑定 --------------------------- */
 
 $('startBtn').addEventListener('click', startGame);
+$('continueBtn').addEventListener('click', () => {
+  if (!loadGame()) { clearSave(); syncMenuButtons(); }
+});
+$('newGameBtn').addEventListener('click', () => { clearSave(); location.reload(); });
+$('endMenuBtn').addEventListener('click', () => { clearSave(); location.reload(); });
 
 // 音效：首次点击/按键后再初始化，绕过浏览器自动播放限制
 $('muteBtn').addEventListener('click', () => {
@@ -3704,7 +3821,7 @@ window.addEventListener('keydown', e => {
   }
   if (e.code === 'Enter') {
     if (uiModal === 'story') { closeStory(); return; }
-    if (state.phase === 'menu' && !uiModal) startGame();
+    if (state.phase === 'menu' && !uiModal) { if (hasSave()) loadGame(); else startGame(); }
     else if (state.phase === 'end') location.reload();
     return;
   }
@@ -3751,6 +3868,7 @@ function frame(now) {
 
 applyInterfaceMode();
 Sfx.syncButton();
+syncMenuButtons();
 resize();
 generateWorld(0);
 buildQuestList();
@@ -3782,6 +3900,9 @@ if (debugParams.has('debug')) {
       hill: hill ? { x: hill.x, y: hill.y } : null
     }),
     start: startGame,
+    save: saveGame,
+    load: loadGame,
+    clearSave,
     travel: travelTo,
     teleport: (x, y) => { state.player.x = x; state.player.y = y; },
     grant: (id, n = 1) => addItem(id, n),

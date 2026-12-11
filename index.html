@@ -154,7 +154,11 @@ window.addEventListener('unhandledrejection', function (e) {
       <div><b>02</b><span>横渡群岛</span><small>雾林岛取线圈，环礁岛取蓄电池，沉船湾取柴油，火山岛取点火模块。</small></div>
       <div><b>03</b><span>发出信号</span><small>爬上信号高地组装无线电，点燃烽火并守住它。</small></div>
     </div>
-    <button id="startBtn" class="primary-btn">开始求生 <kbd>Enter</kbd></button>
+    <div class="start-actions">
+      <button id="startBtn" class="primary-btn">开始求生 <kbd>Enter</kbd></button>
+      <button id="continueBtn" class="primary-btn hidden">继续游戏</button>
+      <button id="newGameBtn" class="start-mode-btn hidden">新游戏（清除存档）</button>
+    </div>
     <div class="start-secondary">
       <button type="button" id="startModeBtn" class="start-mode-btn" aria-label="切换界面布局">界面：自动</button>
       <button type="button" id="startGuideBtn" class="start-mode-btn" aria-label="查看新手指引">新手指引</button>
@@ -257,6 +261,20 @@ window.addEventListener('unhandledrejection', function (e) {
     <p id="endText"></p>
     <div id="endStats" class="end-stats"></div>
     <button id="restartBtn" class="primary-btn">重新开始 <kbd>Enter</kbd></button>
+  </div>
+</div>
+
+<div id="endModal" class="overlay modal hidden">
+  <div class="modal-box story-box end-modal-box">
+    <div class="modal-head">
+      <div><span class="kicker">RESCUED · 获救</span><h3>你活下来了</h3></div>
+    </div>
+    <p id="endModalText" class="end-copy"></p>
+    <div id="endModalStats" class="end-stats"></div>
+    <div class="end-modal-actions">
+      <button id="endMenuBtn" class="primary-btn">返回主菜单</button>
+    </div>
+    <div class="modal-foot">海风终于变暖了。</div>
   </div>
 </div>
 

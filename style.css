@@ -264,6 +264,11 @@ kbd{font-family:inherit;font-size:10px;font-weight:400;color:#c9d1c5;border:1px 
 .end-stats div{display:flex;flex-direction:column;gap:5px}
 .end-stats b{font:400 20px Georgia,serif;color:var(--amber2)}
 .end-stats span{font-size:8px;color:#73847a;letter-spacing:1.5px}
+.start-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.end-modal-box{width:min(620px,calc(100vw - 44px))}
+.end-copy{font-size:11px;line-height:2;color:#9fae9f;letter-spacing:.6px;margin:18px 0 20px}
+.end-modal-actions{text-align:center;margin-bottom:6px}
+.end-modal-box .end-stats{flex-wrap:wrap;gap:16px 24px}
 
 @media(max-width:900px){
   #hud{width:190px;top:92px;left:12px}
