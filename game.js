@@ -23,37 +23,37 @@ const ISLANDS = [
     key: 'wreck', name: '坠机岛', en: 'WRECK SHORE', seed: 20261103,
     sx: 1, sy: 1, pond: true, hill: false, wreck: true, site: null,
     boars: 4, snakes: 2,
-    intro: '潮水把你推上南岸。机身断成两截，黑匣子的信号灯在雨里一明一灭。先活下去，再找到能出海的东西。'
+    intro: '机身还在漏油。找帆布修木筏，否则别想离开。'
   },
   {
     key: 'mist', name: '雾林岛', en: 'MISTWOOD', seed: 77123,
     sx: 0.92, sy: 1.07, pond: true, hill: false, wreck: false, site: 'camp',
     boars: 6, snakes: 3, tint: 'rgba(150,183,177,.06)', jungle: 0.13,
-    intro: '这座岛被雾和藤蔓包着。树冠密得看不见天，林子里不断传来树枝被踩断的声音。西岸有一顶旧帆布帐篷。'
+    intro: '浓雾弥漫。野猪狂暴。去西岸营地找线圈。'
   },
   {
     key: 'reef', name: '环礁岛', en: 'THE REEF', seed: 99117,
     sx: 1.12, sy: 0.84, pond: false, hill: false, wreck: false, site: 'cave',
     boars: 3, snakes: 7, tint: 'rgba(216,172,108,.05)', sand: 0.045, rock: 0.035,
-    intro: '环礁像一枚被咬缺的戒指。没有淡水，只有滚烫的礁石和退潮后露出的洞口。岩缝里有东西在动。'
+    intro: '没淡水。毒蛇致命。去东侧海蚀洞拿电池。'
   },
   {
     key: 'cove', name: '沉船湾', en: 'WRECK COVE', seed: 31415,
     sx: 1.16, sy: 0.9, pond: false, hill: false, wreck: false, site: 'fuel',
     boars: 5, snakes: 6, tint: 'rgba(91,132,145,.06)', sand: 0.05, rock: 0.02,
-    intro: '半艘货轮搁浅在礁盘上，船壳锈得发红。货舱里也许还有柴油，但退潮后的浅滩上全是蛇。'
+    intro: '货舱全黑。打火把找柴油，小心毒蛇。'
   },
   {
     key: 'ash', name: '火山岛', en: 'ASHFALL', seed: 27182,
     sx: 0.9, sy: 1.02, pond: false, hill: false, wreck: false, site: 'spark',
     boars: 7, snakes: 4, tint: 'rgba(191,91,61,.065)', rock: 0.12, sand: 0.015,
-    intro: '黑色的火山灰没过脚踝，空气里有硫磺味。观测站的铁皮屋被落石砸开，里面也许还有点火模块。'
+    intro: '酸雨落石。避开红圈，去废墟拿点火模块。'
   },
   {
     key: 'signal', name: '信号岛', en: 'SIGNAL CAY', seed: 55031,
     sx: 0.86, sy: 1.05, pond: true, hill: true, wreck: false, site: null,
     boars: 5, snakes: 3, tint: 'rgba(91,122,148,.055)', rock: 0.065,
-    intro: '北面的高地终于出现在海平线上。旧气象站只剩一圈石基，但这里能看见航道。把无线电架起来，点燃烽火。'
+    intro: '风暴锁岛。建烽火，死守 180 秒。'
   }
 ];
 const islandCache = new Map();
@@ -70,6 +70,7 @@ let beacon = null;
 let dock = null;
 let storySites = [];
 let enemies = [];
+let rocks = [];
 let seed = 20261103;
 let tNow = 0;
 let lastTime = performance.now();
@@ -130,16 +131,18 @@ const state = {
   player: { x: 0, y: 0, dir: -Math.PI / 2, moving: false, walk: 0 },
   stats: { health: 100, hunger: 88, thirst: 82, energy: 100, warmth: 100 },
   inv: { wood: 0, stone: 0, fiber: 0, coconut: 1, berries: 2, fish: 0, cookedFish: 0, meat: 0, cookedMeat: 0, herb: 0, water: 0, cleanWater: 0, blackbox: 0, coil: 0, battery: 0, fuel: 0, spark: 0 },
-  tools: { axe: false, spear: false, waterskin: false },
+  tools: { axe: false, spear: false, waterskin: false, torch: false },
   // 工具耐久：用坏后 tools[id] 置 false，需要重新制作。crafted 记录"曾经做过"，避免任务回退。
   toolDur: { axe: 0, spear: 0, waterskin: 0 },
   toolMaxDur: { axe: 100, spear: 120, waterskin: 80 },
   crafted: { axe: false, spear: false, waterskin: false },
-  story: { blackbox: false, coil: false, battery: false, fuel: false, spark: false, camp: false, cave: false, radio: false },
+  story: { blackbox: false, coil: false, battery: false, fuel: false, spark: false, camp: false, cave: false, radio: false, raftFixed: false },
   currentIsland: 0,
   visited: [true, false, false, false, false, false],
   totalWood: 0,
   sick: false,
+  poison: 0,
+  rockTimer: 15,
   resting: false,
   hillFound: false,
   hurt: 0,
@@ -157,23 +160,24 @@ const state = {
 };
 
 const ITEMS = {
-  wood:      { name: '木材', icon: '🪵', desc: '建造和生火的基础材料。' },
-  stone:     { name: '石块', icon: '🪨', desc: '沉重、结实，可以垒灶或制作工具。' },
-  fiber:     { name: '植物纤维', icon: '🌾', desc: '搓绳、绑扎和制作工具都用得上。' },
-  coconut:   { name: '椰子', icon: '🥥', desc: '安全的水和食物。点击食用。' },
-  berries:   { name: '浆果', icon: '🍓', desc: '补充少量饥饿。点击食用。' },
-  fish:      { name: '生鱼', icon: '🐟', desc: '生吃可能致病。在燃烧的篝火旁点击可烤熟。' },
-  cookedFish:{ name: '烤鱼', icon: '🍢', desc: '熟食。点击食用。' },
-  meat:      { name: '野猪肉', icon: '🥩', desc: '生肉。在燃烧的篝火旁点击可烤熟。' },
-  cookedMeat:{ name: '烤肉', icon: '🍖', desc: '厚实的熟肉，能填饱肚子并恢复少量生命。' },
-  herb:      { name: '草药', icon: '🌿', desc: '可以止血、治疗肠胃炎，并回复少量生命。' },
-  water:     { name: '生水', icon: '💧', desc: '直接喝可能致病。在燃烧的篝火旁点击可烧开。' },
-  cleanWater:{ name: '净水', icon: '🫧', desc: '干净的水。点击饮用。' },
-  blackbox:  { name: '黑匣子', icon: '🎙️', desc: '飞机驾驶舱录音器。上面刻着一串旧呼救频率。' },
-  coil:      { name: '铜线圈', icon: '🧲', desc: '从废弃营地的旧电台里拆下来的线圈。' },
-  battery:   { name: '蓄电池', icon: '🔋', desc: '海蚀洞里留下的铅酸蓄电池，还有一点电。' },
-  fuel:      { name: '柴油', icon: '🛢️', desc: '沉船货舱里剩下的柴油。无线电烽火台需要它驱动发电机。' },
-  spark:     { name: '点火模块', icon: '⚡', desc: '火山观测站里的点火模块。没有它，无线电发不出脉冲。' }
+  wood:      { name: '木材', icon: '🪵', desc: '基础材料。' },
+  stone:     { name: '石块', icon: '🪨', desc: '垒灶、做工具。' },
+  fiber:     { name: '植物纤维', icon: '🌾', desc: '搓绳、扎东西。' },
+  coconut:   { name: '椰子', icon: '🥥', desc: '安全的水和食物。' },
+  berries:   { name: '浆果', icon: '🍓', desc: '少量充饥。' },
+  fish:      { name: '生鱼', icon: '🐟', desc: '生吃会病。火边烤熟。' },
+  cookedFish:{ name: '烤鱼', icon: '🍢', desc: '熟食。' },
+  meat:      { name: '野猪肉', icon: '🥩', desc: '生肉。火边烤熟。' },
+  cookedMeat:{ name: '烤肉', icon: '🍖', desc: '饱腹、回血。' },
+  herb:      { name: '草药', icon: '🌿', desc: '解毒、止血、回血。' },
+  water:     { name: '生水', icon: '💧', desc: '生喝会病。火边烧开。' },
+  cleanWater:{ name: '净水', icon: '🫧', desc: '干净的水。' },
+  canvas:    { name: '帆布', icon: '⛵', desc: '修木筏用。' },
+  blackbox:  { name: '黑匣子', icon: '🎙️', desc: '旧呼救频率。' },
+  coil:      { name: '铜线圈', icon: '🧲', desc: '旧电台线圈。' },
+  battery:   { name: '蓄电池', icon: '🔋', desc: '还有一点电。' },
+  fuel:      { name: '柴油', icon: '🛢️', desc: '烽火发电机用。' },
+  spark:     { name: '点火模块', icon: '⚡', desc: '无线电脉冲。' }
 };
 
 const FOOD = {
@@ -197,12 +201,13 @@ const NODE_DEFS = {
 };
 
 const RECIPES = [
-  { id: 'axe', name: '石斧', icon: '🪓', kind: '工具', desc: '显著提高伐木收益，是荒岛上的第一件工具。会磨损，耐久用尽即损坏。', cost: { wood: 3, stone: 2, fiber: 1 }, once: true },
-  { id: 'spear', name: '长矛', icon: '🔱', kind: '工具', desc: '削尖的木矛。站在水边时可以捕鱼，也能用来对抗野兽。会磨损。', cost: { wood: 2, stone: 1, fiber: 2 }, once: true },
-  { id: 'waterskin', name: '水囊', icon: '🧴', kind: '容器', desc: '装下一份生水带回营地，可在篝火旁烧开。会磨损，耐久用尽即损坏。', cost: { fiber: 3, coconut: 2 }, once: true },
-  { id: 'campfire', name: '篝火', icon: '🔥', kind: '建筑', desc: '取暖、照明、烤鱼和烧水。会持续消耗木柴。', cost: { wood: 5, stone: 3 } },
-  { id: 'shelter', name: '庇护所', icon: '⛺', kind: '建筑', desc: '抵挡夜里的风寒，夜晚可以睡到清晨。', cost: { wood: 7, fiber: 4 } },
-  { id: 'beacon', name: '无线电烽火台', icon: '🗼', kind: '求救', desc: '带回黑匣子、线圈和蓄电池，在北部信号高地组装无线电并点燃烽火。', cost: { wood: 9, stone: 5, fiber: 3 } }
+  { id: 'axe', name: '石斧', icon: '🪓', kind: '工具', desc: '砍树必备。会损坏。', cost: { wood: 3, stone: 2, fiber: 1 }, once: true },
+  { id: 'spear', name: '长矛', icon: '🔱', kind: '工具', desc: '叉鱼、防身。会损坏。', cost: { wood: 2, stone: 1, fiber: 2 }, once: true },
+  { id: 'waterskin', name: '水囊', icon: '🧴', kind: '容器', desc: '装生水带走。会磨损。', cost: { fiber: 3, coconut: 2 }, once: true },
+  { id: 'torch', name: '火把', icon: '🕯️', kind: '工具', desc: '照亮货舱。', cost: { wood: 2, fiber: 1 }, once: true },
+  { id: 'campfire', name: '篝火', icon: '🔥', kind: '建筑', desc: '取暖、烤肉。耗柴。', cost: { wood: 5, stone: 3 } },
+  { id: 'shelter', name: '庇护所', icon: '⛺', kind: '建筑', desc: '过夜用。', cost: { wood: 7, fiber: 4 } },
+  { id: 'beacon', name: '无线电烽火台', icon: '🗼', kind: '求救', desc: '部件齐了，上高地。', cost: { wood: 9, stone: 5, fiber: 3 } }
 ];
 
 const TOOL_NAMES = { axe: '石斧', spear: '长矛', waterskin: '水囊' };
@@ -239,6 +244,8 @@ function generateWorld(islandIndex = 0) {
   fires = [];
   shelters = [];
   enemies = [];
+  rocks = [];
+  state.rockTimer = 15;
   wreck = null;
   hill = null;
   beacon = null;
@@ -546,9 +553,11 @@ function spawnEnemies(spawn) {
 
 function addEnemy(type, x, y, guard = false) {
   const def = ENEMY_DEFS[type];
+  // 雾林特色：野猪狂躁，移速 ×1.5
+  const mistRage = type === 'boar' && (ISLANDS[state.currentIsland] || ISLANDS[0]).key === 'mist' ? 1.5 : 1;
   enemies.push({
     type, name: def.name, x, y, hp: def.hp, maxHp: def.hp,
-    speed: def.speed, aggro: def.aggro, damage: def.damage, radius: def.radius,
+    speed: def.speed * mistRage, aggro: def.aggro, damage: def.damage, radius: def.radius,
     dir: rand() * Math.PI * 2, phase: rand() * 6.28, wanderT: 0,
     attackCd: 0, stun: 0, hitFlash: 0, dead: false, guard
   });
@@ -601,6 +610,7 @@ function loadIsland(index) {
     dock = cached.dock;
     storySites = cached.storySites;
     enemies = cached.enemies;
+    rocks = [];
     state.player.x = cached.player.x;
     state.player.y = cached.player.y;
     state.player.dir = cached.player.dir;
@@ -692,7 +702,7 @@ function cycleInterfaceMode() {
   applyInterfaceMode();
   if (state.phase === 'playing') {
     const labels = { auto: '自动', desktop: '桌面', mobile: '手机' };
-    log('界面已切换：' + labels[interfaceMode] + '布局', 'warn');
+    log('界面：' + labels[interfaceMode], 'warn');
   }
 }
 
@@ -834,12 +844,12 @@ function damageTool(id, amount) {
   invDirty = true;
 
   if (after > 0 && after <= max * 0.2 && before > max * 0.2) {
-    log(`你的${TOOL_NAMES[id]}快撑不住了，再磨几下就要坏。`, 'warn');
+    log('快坏了', 'warn');
   }
   if (after <= 0) {
     state.tools[id] = false;
     state.toolDur[id] = 0;
-    log(`咔嚓——你的${TOOL_NAMES[id]}彻底损坏了！需要重新制作。`, 'bad');
+    log('工具坏了', 'bad');
     floatText(state.player.x, state.player.y - 32, '工具损坏！', '#e58a72');
     state.shake = Math.max(state.shake, 0.14);
   }
@@ -850,13 +860,14 @@ function damageTool(id, amount) {
 function renderToolBadges() {
   const box = $('tools');
   if (!box) return;
-  const html = Object.keys(TOOL_NAMES).filter(k => state.tools[k]).map(k => {
+  let html = Object.keys(TOOL_NAMES).filter(k => state.tools[k]).map(k => {
     const dur = Math.ceil(state.toolDur[k]);
     const max = state.toolMaxDur[k];
     const pct = max ? dur / max : 0;
     const tone = pct <= 0.2 ? 'low' : (pct <= 0.5 ? 'warn' : 'ok');
     return `<span class="tool-badge" title="${TOOL_NAMES[k]} 耐久 ${dur}/${max}">${TOOL_NAMES[k]} <b class="dur ${tone}">${dur}</b></span>`;
   }).join('');
+  if (state.tools.torch) html += '<span class="tool-badge" title="照亮货舱">火把</span>';
   box.innerHTML = html || '<span class="tool-badge" style="opacity:.45">暂无工具</span>';
 }
 
@@ -913,7 +924,7 @@ function refreshQuests() {
       firstIncomplete = false;
     }
     if (done) completed++;
-    if (done && !was) log('目标完成：' + q.text, 'good');
+    if (done && !was) log('目标完成 ' + q.text, 'good');
   });
   $('questCount').textContent = completed + '/' + QUESTS.length;
 }
@@ -936,6 +947,7 @@ function updateHUD() {
 
   let tags = '';
   if (state.sick) tags += '<span class="tag">肠胃炎</span>';
+  if (state.poison > 0) tags += '<span class="tag cold">中毒</span>';
   if (state.bleed > 0) tags += '<span class="tag cold">流血</span>';
   if (s.warmth < 35) tags += '<span class="tag cold">失温</span>';
   if (s.energy <= 0) tags += '<span class="tag cold">力竭</span>';
@@ -1032,10 +1044,10 @@ function changeWeather() {
   else if (roll < 0.62) next = 'cloudy';
   state.weather = next;
   state.weatherTimer = 70 + Math.random() * 80;
-  if (next === 'rain') log('云层压低，雨点落了下来。雨水让空气变得潮湿。', 'warn');
-  else if (next === 'storm') log('风暴逼近。海面翻涌，体温流失得更快。', 'bad');
-  else if (next === 'cloudy') log('云层遮住了太阳，天色暗了一些。');
-  else log('云层散开，阳光重新照在岛上。', 'good');
+  if (next === 'rain') log('下雨了', 'warn');
+  else if (next === 'storm') log('风暴来了', 'bad');
+  else if (next === 'cloudy') log('天阴了');
+  else log('放晴了', 'good');
 }
 
 /* --------------------------- 交互 --------------------------- */
@@ -1138,18 +1150,18 @@ function attackEnemy(e) {
     state.kills++;
     if (e.type === 'boar') {
       addItem('meat', 2);
-      log('野猪轰然倒下。你割下两块还能吃的肉。', 'good');
+      log('野猪倒下', 'good');
     } else {
       addItem('herb', 1);
-      log('岛蛇瘫软下去。你从它盘踞的岩缝边找到一株草药。', 'good');
+      log('蛇死了', 'good');
     }
     refreshQuests();
     return;
   }
   if (spear) {
-    log(`长矛刺中了${e.name}。它吃痛后退，但还没有倒下。`, 'warn');
+    log('长矛命中', 'warn');
   } else {
-    log(`木棍打在${e.name}身上，几乎没造成伤害。你需要一根长矛。`, 'bad');
+    log('需要长矛', 'bad');
     hurtPlayer(4, e.name);
   }
 }
@@ -1161,14 +1173,14 @@ function hurtPlayer(amount, source) {
   state.shake = Math.max(state.shake, 0.28);
   state.stats.health = clamp(state.stats.health - amount, 0, 100);
   floatText(state.player.x, state.player.y - 34, `-${amount} 生命`, '#e58a72');
-  log(`${source}伤到了你。快拉开距离！`, 'bad');
+  log('受伤了', 'bad');
   if (amount >= 10) {
     state.bleed = Math.max(state.bleed, 5);
-    log('伤口在流血。用草药止血，或者尽快离开这里。', 'bad');
+    log('流血了', 'bad');
   }
-  if (source === '岛蛇' && Math.random() < 0.45) {
-    state.sick = true;
-    log('伤口一阵发麻。蛇毒让你恶心反胃。', 'bad');
+  if (source === '岛蛇') {
+    state.poison = Math.max(state.poison, 5);
+    log('中毒了！', 'bad');
   }
   if (state.stats.health <= 0) endGame(false);
 }
@@ -1239,7 +1251,8 @@ function getContext() {
   }
   if (dock && dist(p.x, p.y, dock.x, dock.y) < 72) {
     if (beacon) return { type: 'dock', label: '烽火燃烧中 · 不能离岛' };
-    return { type: 'dock', label: state.story.blackbox ? '打开航海图' : '木筏还不能出海（先找到黑匣子）' };
+    if (!state.story.raftFixed) return { type: 'raft', label: '修补木筏（木材10 纤维5 帆布1）' };
+    return { type: 'dock', label: '打开航海图' };
   }
   if (beacon && nearBeacon()) {
     return { type: 'beacon', label: beacon.fuel > 0 ? '为烽火添柴（+25 秒）' : '重新点燃烽火（+25 秒）' };
@@ -1272,6 +1285,7 @@ function interact() {
   if (c.type === 'enemy') attackEnemy(c.enemy);
   else if (c.type === 'story') inspectStorySite(c.site);
   else if (c.type === 'wreck') lootWreck();
+  else if (c.type === 'raft') repairRaft();
   else if (c.type === 'dock') openMap();
   else if (c.type === 'hill') tryBuildBeacon();
   else if (c.type === 'beacon') addBeaconFuel();
@@ -1297,26 +1311,26 @@ function gatherNode(n) {
     const amount = axeSwing ? 3 : 2;
     addItem('wood', amount);
     if (Math.random() < 0.38) addItem('coconut', 1);
-    log(`你从椰子树上取下 ${amount} 份木材` + (state.inv.coconut > 0 ? '，还收获了一颗椰子。' : '。'));
+    log('木材+' + amount);
   } else if (n.type === 'tree') {
     const amount = axeSwing ? 4 : 3;
     addItem('wood', amount);
     addItem('fiber', 1);
-    log(`你砍下 ${amount} 份木材，剥下一些植物纤维。`);
+    log('木材+' + amount);
   } else if (n.type === 'bush') {
     addItem('berries', 2);
     addItem('fiber', 1);
-    log('你摘了两把浆果，顺手收集了纤维。');
+    log('浆果+2');
   } else if (n.type === 'rock') {
     addItem('stone', state.tools.axe ? 2 : 2);
-    log('你敲下两块可以用的石头。');
+    log('石块+2');
   } else if (n.type === 'driftwood') {
     addItem('wood', 3);
     addItem('fiber', 1);
-    log('你从潮线边拖回一段干燥的漂流木。');
+    log('木材+3');
   } else if (n.type === 'herb') {
     addItem('herb', 1);
-    log('你采到一株草药，气味苦涩但让人安心。');
+    log('草药+1');
   }
   if (axeSwing) damageTool('axe', TOOL_WEAR.chop);
   if (n.uses <= 0) {
@@ -1332,10 +1346,11 @@ function lootWreck() {
   addItem('fiber', 3);
   addItem('berries', 2);
   addItem('herb', 1);
+  addItem('canvas', 1);
   addItem('blackbox', 1);
   state.story.blackbox = true;
   state.stats.health = clamp(state.stats.health + 6, 0, 100);
-  log('你从扭曲的机舱里拖出木板、纤维和一株草药。急救箱已经进了海水，但还有点用。', 'good');
+  log('拿到帆布和黑匣子', 'good');
   refreshQuests();
   showStory('CHAPTER I · 飞机残骸', '黑匣子还在响', [
     '你撬开变形的驾驶舱隔板，在断裂的仪表台下面摸到一只冰冷的金属盒。外壳被海水泡得发白，指示灯却还在极慢地闪。',
@@ -1344,28 +1359,28 @@ function lootWreck() {
     '录音在这里断了。你想起出发前货舱清单上的字样：<b>气象站补给 · 备用无线电组件</b>。这不是一架普通的航班。',
     '<span class="story-note">线索更新：黑匣子 · 旧气象站中继器</span>'
   ], () => {
-    log('黑匣子指向北面的信号高地。去南岸木筏，找齐另外两件部件。', 'good');
+    log('去南岸木筏', 'good');
   });
 }
 
 function addFireFuel(f) {
-  if ((state.inv.wood || 0) < 1) { log('没有木柴了。先去砍些树。', 'bad'); return; }
+  if ((state.inv.wood || 0) < 1) { log('没柴了', 'bad'); return; }
   removeItem('wood', 1);
   f.fuel = Math.min(120, f.fuel + 30);
-  log('你往火里添了一根木柴，火焰重新旺了起来。', 'good');
+  log('篝火+30秒', 'good');
 }
 function addBeaconFuel() {
   if (!beacon) return;
-  if ((state.inv.wood || 0) < 1) { log('烽火需要木柴。没有柴，救援船就看不到你。', 'bad'); return; }
+  if ((state.inv.wood || 0) < 1) { log('烽火缺柴', 'bad'); return; }
   removeItem('wood', 1);
   beacon.fuel = Math.min(100, beacon.fuel + 25);
   beacon.emptyWarned = false;
-  log('你往烽火里添了一根木柴。浓烟升得更高了。', 'good');
+  log('烽火+25秒', 'good');
 }
 
 function trySleep() {
-  if (!isNight()) { log('现在还不困。等天黑以后再睡。', 'warn'); return; }
-  if (state.stats.hunger < 12 || state.stats.thirst < 12) { log('你太虚弱了，先吃点东西再睡。', 'bad'); return; }
+  if (!isNight()) { log('天没黑', 'warn'); return; }
+  if (state.stats.hunger < 12 || state.stats.thirst < 12) { log('太虚弱', 'bad'); return; }
   const beforeDay = state.day;
   if (state.clock >= 19 * 60) state.day++;
   state.clock = 6 * 60;
@@ -1375,13 +1390,13 @@ function trySleep() {
   state.stats.thirst = clamp(state.stats.thirst - 23, 0, 100);
   state.stats.warmth = clamp(state.stats.warmth + 26, 0, 100);
   state.resting = false;
-  log(`你在庇护所里熬过了一夜。第 ${beforeDay} 天结束，清晨的潮声把你叫醒。`, 'good');
+  log('睡到清晨', 'good');
 }
 
 function drinkPond() {
   if (state.tools.waterskin && state.inv.water < 3) {
     addItem('water', 1);
-    log('你把水囊浸进池塘，灌了一份生水。生水最好烧开再喝。');
+    log('生水+1');
     damageTool('waterskin', TOOL_WEAR.fill);
     return;
   }
@@ -1389,25 +1404,25 @@ function drinkPond() {
   floatText(state.player.x, state.player.y - 30, '+27 口渴', '#8dd5e4');
   if (Math.random() < 0.38) {
     state.sick = true;
-    log('水有一股泥腥味。你的胃开始绞痛。', 'bad');
+    log('肠胃炎！', 'bad');
   } else {
-    log('你喝了几口池塘水，暂时压住了口渴。');
+    log('口渴-27');
   }
 }
 
 function fish() {
-  if (!state.tools.spear) { log('徒手抓鱼太难了。先用木材和纤维做一根长矛。', 'warn'); return; }
-  if (state.weather === 'storm') { log('风暴里水面太乱，根本看不清鱼。', 'bad'); return; }
+  if (!state.tools.spear) { log('需要长矛', 'warn'); return; }
+  if (state.weather === 'storm') { log('风浪太大', 'bad'); return; }
   if (state.fishCd > 0) return;
   state.fishCd = 1.8;
   state.stats.energy = clamp(state.stats.energy - 6, 0, 100);
   state.player.dir = Math.atan2(0, 1);
   if (Math.random() < 0.72) {
     addItem('fish', 1);
-    log('长矛刺入浅水，你叉到了一条鱼。记得烤熟再吃。', 'good');
+    log('鱼+1', 'good');
     damageTool('spear', TOOL_WEAR.fish);
   } else {
-    log('鱼尾一摆，从矛尖下滑走了。', 'warn');
+    log('鱼跑了', 'warn');
   }
 }
 
@@ -1422,7 +1437,7 @@ function useItem(id) {
   }
   if (id === 'meat' && nearFire) {
     removeItem('meat', 1); addItem('cookedMeat', 1);
-    log('野猪肉在火边烤得滋滋作响。油脂滴进火里，香味让你想起很久以前的一顿饭。', 'good');
+    log('烤肉+1', 'good');
     return;
   }
   if (id === 'meat') {
@@ -1431,20 +1446,20 @@ function useItem(id) {
     floatText(state.player.x, state.player.y - 30, '+20 饥饿', '#e0ad72');
     if (Math.random() < 0.4) {
       state.sick = true;
-      log('生肉带着血腥味。你的胃开始翻腾。', 'bad');
+      log('生肉，恶心', 'bad');
     } else {
-      log('你强忍着咽下几口生肉，勉强压住饥饿。');
+      log('饥饿+20');
     }
     return;
   }
   if (id === 'fish' && nearFire) {
     removeItem('fish', 1); addItem('cookedFish', 1);
-    log('你把鱼架在火边烤熟，油脂滴进火里滋滋作响。', 'good');
+    log('烤鱼+1', 'good');
     return;
   }
   if (id === 'water' && nearFire) {
     removeItem('water', 1); addItem('cleanWater', 1);
-    log('生水在火边沸腾了几分钟。现在可以安全饮用了。', 'good');
+    log('净水+1', 'good');
     return;
   }
   if (id === 'fish') {
@@ -1453,9 +1468,9 @@ function useItem(id) {
     floatText(state.player.x, state.player.y - 30, '+18 饥饿', '#e0ad72');
     if (Math.random() < 0.45) {
       state.sick = true;
-      log('生鱼的腥味在嘴里散开。你的胃开始翻江倒海。', 'bad');
+      log('生鱼，恶心', 'bad');
     } else {
-      log('你生吃了一条鱼，勉强填了填肚子。');
+      log('饥饿+18');
     }
     return;
   }
@@ -1471,24 +1486,28 @@ function useItem(id) {
       id === 'cookedFish' ? '#e8c27d' : '#9ad7d9');
     if (id === 'water' && Math.random() < 0.35) {
       state.sick = true;
-      log('生水让你感到一阵恶心。下次最好烧开。', 'bad');
+      log('生水，恶心', 'bad');
     } else {
-      log('你吃掉了' + ITEMS[id].name + '。');
+      log('吃：' + ITEMS[id].name);
     }
     return;
   }
   if (id === 'herb') {
     removeItem('herb', 1);
     const hadBleed = state.bleed > 0;
+    const hadPoison = state.poison > 0;
     state.bleed = 0;
+    state.poison = 0;
     state.stats.health = clamp(state.stats.health + 5, 0, 100);
     if (state.sick) {
       state.sick = false;
-      log('你嚼碎草药咽下去。胃里的绞痛慢慢平息了，伤口也不再流血。', 'good');
+      log('草药解毒', 'good');
+    } else if (hadPoison) {
+      log('毒性压下去了', 'good');
     } else if (hadBleed) {
-      log('你把草药敷在伤口上。血慢慢止住了。', 'good');
+      log('血止住了', 'good');
     } else {
-      log('草药的苦味让你清醒了一点。');
+      log('草药下肚');
     }
     return;
   }
@@ -1730,8 +1749,8 @@ function inspectStorySite(site) {
       '<span class="story-note">线索更新：西岸营地 · 铜线圈</span>'
     ], () => {
       if (first) {
-        log('获得铜线圈。回南岸木筏，去环礁岛找蓄电池。', 'good');
-        if (allStoryParts()) log('五件无线电部件都齐了。去信号岛的信号高地。', 'good');
+        log('线圈+1，去环礁', 'good');
+        if (allStoryParts()) log('部件齐了', 'good');
       }
     });
   } else if (site.id === 'cave') {
@@ -1751,8 +1770,8 @@ function inspectStorySite(site) {
       '<span class="story-note">线索更新：东侧海蚀洞 · 蓄电池</span>'
     ], () => {
       if (first) {
-        log('获得蓄电池。回南岸木筏，去沉船湾找柴油。', 'good');
-        if (allStoryParts()) log('五件无线电部件都齐了。去信号岛的信号高地。', 'good');
+        log('电池+1，去沉船湾', 'good');
+        if (allStoryParts()) log('部件齐了', 'good');
       }
     });
   } else if (site.id === 'fuel') {
@@ -1771,8 +1790,8 @@ function inspectStorySite(site) {
       '<span class="story-note">线索更新：沉船湾 · 柴油</span>'
     ], () => {
       if (first) {
-        log('获得柴油。回南岸木筏，去火山岛找点火模块。', 'good');
-        if (allStoryParts()) log('五件无线电部件都齐了。去信号岛的信号高地。', 'good');
+        log('柴油+1，去火山', 'good');
+        if (allStoryParts()) log('部件齐了', 'good');
       }
     });
   } else if (site.id === 'spark') {
@@ -1791,8 +1810,8 @@ function inspectStorySite(site) {
       '<span class="story-note">线索更新：火山岛 · 点火模块</span>'
     ], () => {
       if (first) {
-        log('获得点火模块。回南岸木筏，去信号岛组装无线电。', 'good');
-        if (allStoryParts()) log('五件无线电部件都齐了。去信号岛的信号高地。', 'good');
+        log('模块+1，去信号岛', 'good');
+        if (allStoryParts()) log('部件齐了', 'good');
       }
     });
   }
@@ -1809,14 +1828,31 @@ function storyChapter() {
   return '第一章 · 残骸 · ' + isl.name;
 }
 
+const RAFT_COST = { wood: 10, fiber: 5, canvas: 1 };
+
+function repairRaft() {
+  const p = state.player;
+  p.dir = Math.atan2(dock.y - p.y, dock.x - p.x);
+  if (state.story.raftFixed) { openMap(); return; }
+  if (!canPay(RAFT_COST)) {
+    log('修筏缺材料', 'warn');
+    return;
+  }
+  pay(RAFT_COST);
+  state.story.raftFixed = true;
+  log('木筏修好了', 'good');
+  floatText(p.x, p.y - 32, '可以出海了', '#9ad7d9');
+  refreshQuests();
+}
+
 function openMap() {
   if (state.phase !== 'playing' || uiModal) return;
   if (beacon) {
-    log('烽火已经点燃。现在离开，救援船就看不到这座岛了。', 'warn');
+    log('烽火在烧，别走', 'warn');
     return;
   }
-  if (!state.story.blackbox) {
-    log('木筏还没有帆。先在坠机岛找到黑匣子，也许机舱里有能用的帆布。', 'warn');
+  if (!state.story.raftFixed) {
+    log('木筏还坏着', 'warn');
     return;
   }
   resetTouchInput();
@@ -1850,7 +1886,7 @@ function renderMap() {
 function travelTo(index) {
   if (index === state.currentIsland) { closeMap(); return; }
   if (beacon) {
-    log('烽火燃烧中，你不能丢下它离岛。', 'warn');
+    log('不能离岛', 'warn');
     return;
   }
   if (!islandUnlocked(index)) {
@@ -1866,16 +1902,22 @@ function travelTo(index) {
   state.stats.thirst = clamp(state.stats.thirst - 5, 0, 100);
   loadIsland(index);
   const isl = ISLANDS[index];
-  log(`你解开缆绳，木筏驶向${isl.name}。海面比你想象的更冷。`, 'warn');
+  if (isl.key === 'signal') {
+    state.weather = 'storm';
+    state.weatherTimer = 120;
+    state.flash = 1;
+    log('风暴锁岛', 'bad');
+  }
+  log('出海 → ' + isl.name, 'warn');
   if (firstVisit) {
     setTimeout(() => {
       if (state.phase !== 'playing' || uiModal) return;
       showStory('NEW SHORE · ' + isl.en, isl.name, [isl.intro], () => {
-        if (isl.key === 'signal') log('信号高地在岛的北面。把五件部件带上高地。', 'good');
-        if (isl.key === 'mist') log('西岸有旧营地的帆布和烟。小心林子里的野猪。', 'warn');
-        if (isl.key === 'reef') log('环礁没有淡水。海蚀洞在岛的东侧。', 'warn');
-        if (isl.key === 'cove') log('货轮搁浅在西岸。涨潮前把柴油搬出来。', 'warn');
-        if (isl.key === 'ash') log('观测站被落石砸开。火山灰里，蛇和野猪都不太怕人。', 'bad');
+        if (isl.key === 'signal') log('北面高地', 'good');
+        if (isl.key === 'mist') log('西岸有营地', 'warn');
+        if (isl.key === 'reef') log('东侧海蚀洞', 'warn');
+        if (isl.key === 'cove') log('西岸货轮', 'warn');
+        if (isl.key === 'ash') log('废墟有模块', 'bad');
       });
     }, 420);
   }
@@ -1905,21 +1947,30 @@ function renderCraft() {
 function craft(id) {
   const r = RECIPES.find(x => x.id === id);
   if (!r || state.phase !== 'playing') return;
-  if (r.once && state.tools[id]) { log('你已经拥有这件工具了。'); return; }
-  if (id === 'beacon' && beacon) { log('烽火台已经建好了。'); return; }
-  if (id === 'beacon' && !nearHill()) { log('烽火台必须建在岛北部的信号高地。', 'warn'); return; }
+  if (r.once && state.tools[id]) { log('已经有了'); return; }
+  if (id === 'beacon' && beacon) { log('烽火台已建'); return; }
+  if (id === 'beacon' && !nearHill()) { log('得在高地上建', 'warn'); return; }
   if (id === 'beacon' && missingStoryParts().length) {
-    log('无线电还缺：' + missingStoryParts().join('、') + '。沿着雾林、环礁、沉船湾和火山岛找齐。', 'warn');
+    log('缺部件', 'warn');
     return;
   }
-  if (!canPay(r.cost)) { log('材料不足：还缺 ' + missingText(r.cost), 'bad'); return; }
+  if (!canPay(r.cost)) { log('缺材料', 'bad'); return; }
 
   if (id === 'axe' || id === 'spear' || id === 'waterskin') {
     pay(r.cost);
     state.tools[id] = true;
     state.crafted[id] = true;
     state.toolDur[id] = state.toolMaxDur[id];
-    log(`你制作了${r.name}。${r.id === 'axe' ? '现在砍树会轻松很多。' : r.id === 'spear' ? '去水边试试叉鱼。' : '可以装水带走了。'}`, 'good');
+    log(`做出了${r.name}`);
+    renderToolBadges();
+    renderCraft();
+    return;
+  }
+
+  if (id === 'torch') {
+    pay(r.cost);
+    state.tools.torch = true;
+    log('火把点亮了');
     renderToolBadges();
     renderCraft();
     return;
@@ -1934,10 +1985,10 @@ function craft(id) {
   const spot = buildSpot();
   if (id === 'campfire') {
     fires.push({ x: spot.x, y: spot.y, fuel: 45 });
-    log('你用石块垒起灶，点燃了篝火。靠近它按 E 可以添柴。', 'good');
+    log('篝火点燃', 'good');
   } else if (id === 'shelter') {
     shelters.push({ x: spot.x, y: spot.y });
-    log('你用木料和棕榈叶搭起了一个简陋的庇护所。夜晚可以睡在里面。', 'good');
+    log('庇护所搭好', 'good');
   }
   closeCraft();
 }
@@ -1952,19 +2003,19 @@ function buildSpot() {
 
 function tryBuildBeacon() {
   const cost = RECIPES.find(r => r.id === 'beacon').cost;
-  if (!nearHill()) { log('你必须站在信号高地上才能建造烽火台。', 'warn'); return; }
+  if (!nearHill()) { log('站上高地再建', 'warn'); return; }
   if (missingStoryParts().length) {
-    log('无线电还缺：' + missingStoryParts().join('、') + '。去雾林、环礁、沉船湾和火山岛找。', 'warn');
+    log('缺部件', 'warn');
     return;
   }
-  if (!canPay(cost)) { log('材料不足：还缺 ' + missingText(cost), 'bad'); return; }
+  if (!canPay(cost)) { log('缺材料', 'bad'); return; }
   buildBeacon();
 }
 
 function buildBeacon() {
   if (beacon) return;
   if (missingStoryParts().length) {
-    log('无线电还缺：' + missingStoryParts().join('、') + '。', 'warn');
+    log('缺部件', 'warn');
     return;
   }
   const cost = RECIPES.find(r => r.id === 'beacon').cost;
@@ -1981,9 +2032,9 @@ function buildBeacon() {
   };
   state.hillFound = true;
   if (uiModal === 'craft') closeCraft();
-  log('你把黑匣子的发射模块、铜线圈、蓄电池、柴油和点火模块接在一起。发电机咳嗽了两声，指示灯亮了。', 'good');
-  log('烽火台立起来了。黑烟笔直地升向天空，救援倒计时开始。', 'good');
-  log(`烽火会持续消耗燃料，坚持 ${RESCUE_TIME} 秒。靠近按 E 添柴，别让火熄灭。`, 'warn');
+  log('无线电通电', 'good');
+  log('烽火升起', 'good');
+  log('守 ' + RESCUE_TIME + ' 秒', 'warn');
   spawnBeaconAttackers();
   refreshQuests();
 }
@@ -2009,32 +2060,32 @@ function spawnAround(types, center, radius) {
 function spawnBeaconAttackers() {
   if (!hill) return;
   const spawned = spawnAround(['boar', 'snake', 'boar', 'boar', 'snake'], hill, 190);
-  if (spawned) log('火光和烟柱惊动了林子里的野兽。它们正朝高地围过来。', 'bad');
+  if (spawned) log('野兽围过来了', 'bad');
 }
 
 function spawnBeaconWave(types, radius = 230) {
   if (!hill) return;
   const spawned = spawnAround(types, hill, radius);
-  if (spawned) log('又一批野兽被火光吸引，从林线里钻了出来。', 'bad');
+  if (spawned) log('野兽又来了', 'bad');
 }
 
 function spawnNightHunt() {
   const spawned = spawnAround(['boar', 'snake'], state.player, 280);
-  if (spawned) log('天黑之后，林子里的东西开始主动找你。', 'bad');
+  if (spawned) log('天黑，小心', 'bad');
 }
 
 function toggleRest() {
   if (state.phase !== 'playing' || uiModal) return;
   if (state.resting) {
     state.resting = false;
-    log('你站起来活动了一下。');
+    log('继续走');
     return;
   }
   if (litFireNear() || nearestShelter(90)) {
     state.resting = true;
-    log('你坐下来休息，让体力慢慢恢复。时间仍在流逝。');
+    log('休息中');
   } else {
-    log('在这里休息太冷了。靠近篝火或庇护所再休息。', 'warn');
+    log('这里太冷', 'warn');
   }
 }
 
@@ -2139,6 +2190,37 @@ function updateStats(dt) {
   warn('health', s.health < 30, '视野开始发黑。你需要休息、食物，或者治疗。');
 }
 
+function updateRocks(dt) {
+  const ash = (ISLANDS[state.currentIsland] || ISLANDS[0]).key === 'ash';
+  if (!ash) { rocks = []; return; }
+  state.rockTimer -= dt;
+  if (state.rockTimer <= 0) {
+    state.rockTimer = 15;
+    const p = state.player;
+    const a = rand() * Math.PI * 2;
+    const d = 60 + rand() * 140;
+    rocks.push({ x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d, t: 2, r: 58, hit: false });
+  }
+  for (const rk of rocks) {
+    rk.t -= dt;
+    if (rk.t <= 0 && !rk.hit) {
+      rk.hit = true;
+      state.shake = Math.max(state.shake, 0.35);
+      if (dist(state.player.x, state.player.y, rk.x, rk.y) < rk.r) hurtPlayer(15, '落石');
+      enemies.forEach(e => {
+        if (e.dead) return;
+        if (dist(e.x, e.y, rk.x, rk.y) < rk.r) {
+          e.hp -= 15;
+          e.hitFlash = 0.3;
+          if (e.hp <= 0) e.dead = true;
+        }
+      });
+      log('落石！', 'bad');
+    }
+  }
+  rocks = rocks.filter(rk => rk.t > -0.5);
+}
+
 function update(dt) {
   state.gameTime += dt;
   state.clock += dt * 4.8;
@@ -2159,6 +2241,15 @@ function update(dt) {
     state.stats.health = clamp(state.stats.health - dt * 0.85, 0, 100);
     if (state.stats.health <= 0) { endGame(false); return; }
   }
+
+  // 中毒：5 秒，每秒 0.5 血（草药可解）
+  if (state.poison > 0) {
+    state.poison = Math.max(0, state.poison - dt);
+    state.stats.health = clamp(state.stats.health - dt * 0.5, 0, 100);
+    if (state.stats.health <= 0) { endGame(false); return; }
+  }
+
+  updateRocks(dt);
 
   updatePlayer(dt);
   updateEnemies(dt);
@@ -2195,7 +2286,7 @@ function update(dt) {
       }
     } else if (!beacon.emptyWarned) {
       beacon.emptyWarned = true;
-      log('烽火熄灭了。救援船正在失去信号——快添柴！', 'bad');
+      log('火灭了！', 'bad');
     }
     if (beacon.progress >= RESCUE_TIME && state.phase === 'playing') {
       winGame();
@@ -2205,7 +2296,7 @@ function update(dt) {
 
   if (!state.hillFound && hill && dist(state.player.x, state.player.y, hill.x, hill.y) < 190) {
     state.hillFound = true;
-    log('你爬上了北面的高地。这里能看见整片海。就在这里点燃烽火。', 'good');
+    log('到高地了', 'good');
   }
 
   state.floats.forEach(f => { f.y -= 26 * dt; f.life -= dt; });
@@ -2720,6 +2811,31 @@ function drawEnemy(e) {
   ctx.restore();
 }
 
+function drawRocks() {
+  rocks.forEach(rk => {
+    const k = rk.t > 0 ? 1 - rk.t / 2 : 1;
+    ctx.save();
+    ctx.strokeStyle = `rgba(226,84,58,${0.4 + 0.45 * Math.abs(Math.sin(tNow * 9))})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(rk.x, rk.y, rk.r, 0, Math.PI * 2); ctx.stroke();
+    if (rk.t > 0) {
+      ctx.fillStyle = `rgba(226,84,58,${0.08 + k * 0.2})`;
+      ctx.beginPath(); ctx.arc(rk.x, rk.y, Math.max(1, rk.r * k), 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(58,48,42,.62)';
+      ctx.beginPath(); ctx.arc(rk.x, rk.y, rk.r * 0.72, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  });
+}
+
+function inCargoHold() {
+  if ((ISLANDS[state.currentIsland] || ISLANDS[0]).key !== 'cove') return false;
+  const site = storySites.find(s => s.id === 'fuel');
+  if (!site) return false;
+  return Math.abs(state.player.x - site.x) < 150 && Math.abs(state.player.y - site.y) < 130;
+}
+
 function drawDock() {
   if (!dock) return;
   if (dock.x < camera.x - 100 || dock.x > camera.x + VW + 100 || dock.y < camera.y - 120 || dock.y > camera.y + VH + 100) return;
@@ -2845,6 +2961,22 @@ function drawHeldTools(p) {
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(12, 22); ctx.stroke();
     ctx.fillStyle = low ? '#c96a55' : '#c7c9bd';
     ctx.beginPath(); ctx.moveTo(12, 22); ctx.lineTo(15, 27); ctx.lineTo(10, 25); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  // 火把：左手举火，照亮货舱
+  if (state.tools.torch) {
+    const flick = Math.sin(tNow * 13) * 0.9 + Math.sin(tNow * 7.3) * 0.6;
+    ctx.save();
+    ctx.translate(-9, -14);
+    ctx.strokeStyle = '#7a5a38'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-4, -13); ctx.stroke();
+    ctx.shadowColor = 'rgba(240,170,80,.9)';
+    ctx.shadowBlur = 9 + Math.abs(flick) * 4;
+    ctx.fillStyle = '#f0a552';
+    ctx.beginPath(); ctx.ellipse(-4, -18 + flick * 0.4, 3.4, 5.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffe3a6';
+    ctx.beginPath(); ctx.ellipse(-4, -17 + flick * 0.3, 1.6, 3.1, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
 
@@ -3167,6 +3299,7 @@ function render() {
   drawStorySites();
   drawDock();
   drawWreck();
+  drawRocks();
 
   const drawables = [];
   for (const n of nodes) {
@@ -3185,6 +3318,18 @@ function render() {
   ctx.restore();
 
   drawNight();
+  if (inCargoHold()) {
+    const ps = worldToScreen(state.player.x, state.player.y);
+    const hasTorch = !!state.tools.torch;
+    const rr = hasTorch ? 210 : 80;
+    const dark = hasTorch ? 0.74 : 0.94;
+    const g = ctx.createRadialGradient(ps.x, ps.y, rr * 0.16, ps.x, ps.y, rr);
+    g.addColorStop(0, `rgba(0,0,0,${dark * 0.35})`);
+    g.addColorStop(0.62, `rgba(0,0,0,${dark})`);
+    g.addColorStop(1, 'rgba(0,0,0,1)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VW, VH);
+  }
   drawRain();
   drawAtmosphere();
   const islandProfile = ISLANDS[state.currentIsland] || ISLANDS[0];
@@ -3219,6 +3364,11 @@ function render() {
   drawFloats();
   drawVignette();
   drawGrain();
+  // 雾林：整屏浓雾
+  if ((ISLANDS[state.currentIsland] || ISLANDS[0]).key === 'mist') {
+    ctx.fillStyle = 'rgba(180,180,180,.35)';
+    ctx.fillRect(0, 0, VW, VH);
+  }
 }
 
 /* --------------------------- 流程与主循环 --------------------------- */
@@ -3227,11 +3377,11 @@ function startGame() {
   if (state.phase !== 'menu') return;
   state.phase = 'playing';
   $('start').classList.add('hidden');
-  log('你咳出海水，在沙滩上醒来。飞机残骸就在不远处，黑匣子的信号灯还在闪。', 'warn');
-  log('先搜索残骸。天黑前生一堆火，林子里的东西不欢迎你。', 'warn');
+  log('你醒了', 'warn');
+  log('先搜残骸', 'warn');
   setTimeout(() => {
-    if (activeInterfaceMode() === 'mobile') log('提示：用右侧 C 键制作，点顶部“目标”查看任务。');
-    else log('提示：按 C 打开制作面板。目标在右侧。');
+    if (activeInterfaceMode() === 'mobile') log('C 制作');
+    else log('C 制作');
   }, 1400);
   refreshQuests();
   updateHUD();
