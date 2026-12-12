@@ -544,6 +544,7 @@ const ITEMS = {
   water:     { name: '生水', icon: '💧', desc: '生喝会病。火边烧开。' },
   cleanWater:{ name: '净水', icon: '🫧', desc: '干净的水。' },
   canvas:    { name: '帆布', icon: '⛵', desc: '修木筏用。' },
+  tea:       { name: '提神茶', icon: '🍵', desc: '喝下后恢复体力并有短暂加速。' },
   blackbox:  { name: '黑匣子', icon: '🎙️', desc: '旧呼救频率。' },
   coil:      { name: '铜线圈', icon: '🧲', desc: '旧电台线圈。' },
   battery:   { name: '蓄电池', icon: '🔋', desc: '还有一点电。' },
@@ -576,6 +577,7 @@ const RECIPES = [
   { id: 'spear', name: '长矛', icon: '🔱', kind: '工具', desc: '叉鱼、防身。会损坏。', cost: { wood: 2, stone: 1, fiber: 2 }, once: true },
   { id: 'waterskin', name: '水囊', icon: '🧴', kind: '容器', desc: '装生水带走。会磨损。', cost: { fiber: 3, coconut: 2 }, once: true },
   { id: 'torch', name: '火把', icon: '🕯️', kind: '工具', desc: '照亮货舱。', cost: { wood: 2, fiber: 1 }, once: true },
+  { id: 'tea', name: '提神茶', icon: '🍵', kind: '饮品', desc: '体力 +40，15 秒移速 +20%。需篝火。', cost: { water: 1, herb: 1 } },
   { id: 'wall', name: '木栅栏', icon: '🧱', kind: '建筑', desc: '阻挡野兽与野人。', cost: { wood: 4, fiber: 2 } },
   { id: 'trap', name: '尖刺陷阱', icon: '🪤', kind: '建筑', desc: '踩中扣 3 血并眩晕。', cost: { wood: 3, fiber: 4 } },
   { id: 'campfire', name: '篝火', icon: '🔥', kind: '建筑', desc: '取暖、烤肉。耗柴。', cost: { wood: 8, stone: 5 } },
@@ -1949,8 +1951,38 @@ function addBeaconFuel() {
   log('烽火+25秒', 'good');
 }
 
+function openConfirm(text, onYes) {
+  if (state.phase !== 'playing' || uiModal) return;
+  uiModal = 'confirm';
+  $('confirmText').textContent = text;
+  confirmYesCallback = onYes;
+  $('confirmModal').classList.remove('hidden');
+}
+
+function closeConfirm() {
+  uiModal = null;
+  $('confirmModal').classList.add('hidden');
+  confirmYesCallback = null;
+}
+
+function napSleep() {
+  closeConfirm();
+  state.clock = (state.clock + 180) % 1440;
+  if (state.clock < 180) state.day++;
+  state.stats.energy = 100;
+  state.stats.hunger = clamp(state.stats.hunger - 15, 0, 100);
+  state.stats.thirst = clamp(state.stats.thirst - 20, 0, 100);
+  state.resting = false;
+  log('体力回满', 'good');
+}
+
+let confirmYesCallback = null;
+
 function trySleep() {
-  if (!isNight()) { log('天没黑', 'warn'); return; }
+  if (!isNight()) {
+    openConfirm('要在这里睡一觉吗？（消耗 3 小时，回满体力，但会增加饥饿与口渴）', napSleep);
+    return;
+  }
   if (state.stats.hunger < 12 || state.stats.thirst < 12) { log('太虚弱', 'bad'); return; }
   const beforeDay = state.day;
   if (state.clock >= 19 * 60) state.day++;
@@ -2051,8 +2083,9 @@ function useItem(id) {
     removeItem(id, 1);
     state.stats.hunger = clamp(state.stats.hunger + (f.hunger || 0), 0, 100);
     state.stats.thirst = clamp(state.stats.thirst + (f.thirst || 0), 0, 100);
-    if (id === 'cookedFish') state.stats.health = clamp(state.stats.health + 5, 0, 100);
-    if (id === 'cookedMeat') state.stats.health = clamp(state.stats.health + 8, 0, 100);
+    if (id === 'cookedFish') { state.stats.health = clamp(state.stats.health + 5, 0, 100); state.stats.energy = clamp(state.stats.energy + 15, 0, 100); }
+    if (id === 'cookedMeat') { state.stats.health = clamp(state.stats.health + 8, 0, 100); state.stats.energy = clamp(state.stats.energy + 25, 0, 100); }
+    if (id === 'coconut' || id === 'berries') state.stats.energy = clamp(state.stats.energy + 5, 0, 100);
     floatText(state.player.x, state.player.y - 30,
       [f.hunger ? '+' + f.hunger + ' 饥饿' : '', f.thirst ? '+' + f.thirst + ' 口渴' : ''].filter(Boolean).join('  '),
       id === 'cookedFish' ? '#e8c27d' : '#9ad7d9');
@@ -2062,6 +2095,14 @@ function useItem(id) {
     } else {
       log('吃：' + ITEMS[id].name);
     }
+    return;
+  }
+  if (id === 'tea') {
+    removeItem('tea', 1);
+    state.stats.energy = clamp(state.stats.energy + 40, 0, 100);
+    state.buffSpeed = 15;
+    floatText(state.player.x, state.player.y - 30, '+40 体力', '#c9e6bd');
+    log('体力+40', 'good');
     return;
   }
   if (id === 'herb') {
@@ -2561,7 +2602,7 @@ function travelTo(index) {
 }
 
 const CAT_ORDER = ['生存', '工具', '防御', '特殊'];
-const CAT_OF = { campfire: '生存', shelter: '生存', axe: '工具', spear: '工具', waterskin: '工具', torch: '工具', wall: '防御', trap: '防御', beacon: '特殊' };
+const CAT_OF = { campfire: '生存', shelter: '生存', tea: '生存', axe: '工具', spear: '工具', waterskin: '工具', torch: '工具', wall: '防御', trap: '防御', beacon: '特殊' };
 
 function recipeLocked(r) {
   if (r.id === 'wall' || r.id === 'trap') return !state.tools.axe;
@@ -2581,10 +2622,11 @@ function renderCraft() {
     rows.forEach(r => {
       const locked = recipeLocked(r);
       const owned = !!(r.once && state.tools[r.id]);
-      const can = !locked && canPay(r.cost) && !owned && (r.id !== 'beacon' || nearHill());
+      const nearFire = litFireNear(125);
+      const can = !locked && canPay(r.cost) && !owned && (r.id !== 'beacon' || nearHill()) && (r.id !== 'tea' || nearFire);
       const name = locked ? '？？？' : r.name;
       const desc = locked ? '继续探索以解锁图纸' : r.desc;
-      const label = owned ? '已拥有' : (locked ? '未解锁' : (r.kind === '建筑' ? '建造' : '制作'));
+      const label = owned ? '已拥有' : (locked ? '未解锁' : (r.id === 'tea' && !litFireNear(125)) ? '需要篝火' : (r.kind === '建筑' ? '建造' : '制作'));
       html += '<div class="craft-card' + (locked ? ' locked' : '') + '">'
         + '<div class="craft-top"><div class="craft-icon">' + (locked ? '❓' : r.icon) + '</div>'
         + '<div><span class="craft-name">' + name + '</span><span class="craft-type">' + r.kind + '</span></div></div>'
@@ -2610,6 +2652,15 @@ function craft(id) {
   // 栅栏/陷阱需要石斧才能建造
   if ((id === 'wall' || id === 'trap') && !state.tools.axe) {
     log('需要一把石斧才能砍伐木材建造', 'warn');
+    return;
+  }
+  if (id === 'tea') {
+    if (!litFireNear(125)) { log('需要篝火', 'warn'); return; }
+    if (!canPay(r.cost)) { log('缺材料', 'bad'); return; }
+    pay(r.cost);
+    addItem('tea', 1);
+    closeBook();
+    log('茶煮好了', 'good');
     return;
   }
   if (!canPay(r.cost)) { log('缺材料', 'bad'); return; }
@@ -2796,7 +2847,7 @@ function updatePlayer(dt) {
   }
   dx /= Math.max(len, 0.0001);
   dy /= Math.max(len, 0.0001);
-  let speed = 118 * Math.min(1, len);
+  let speed = 118 * Math.min(1, len) * (state.buffSpeed > 0 ? 1.2 : 1);
   const sprint = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchSprint) && state.stats.energy > 2 && len > 0.5;
   if (sprint) speed = 178 * Math.min(1, len);
   if (state.stats.energy <= 0) speed *= 0.58;
@@ -2824,9 +2875,16 @@ function updateStats(dt) {
   s.hunger = clamp(s.hunger - hungerRate * dt, 0, 100);
   s.thirst = clamp(s.thirst - thirstRate * dt, 0, 100);
 
+  const inCombat = enemies.some(e => !e.dead && dist(state.player.x, state.player.y, e.x, e.y) < e.aggro);
+  const sprinting = keys.has('ShiftLeft') || keys.has('ShiftRight') || touchSprint;
   if (state.resting) s.energy = clamp(s.energy + 8 * dt, 0, 100);
-  else if (state.player.moving) s.energy = clamp(s.energy - dt * 0.23, 0, 100);
-  else s.energy = clamp(s.energy - dt * 0.035, 0, 100);
+  else if (inCombat) {
+    s.energy = clamp(s.energy - (state.player.moving ? 0.23 : 0.035) * dt, 0, 100);
+  } else if (state.player.moving && sprinting) {
+    /* 疾跑消耗在 updatePlayer 里 */
+  } else {
+    s.energy = clamp(s.energy + 0.15 * dt, 0, 100);
+  }
 
   // 保暖范围缩小：必须贴着篝火/庇护所
   const shel = nearestShelter(90);
@@ -2963,6 +3021,7 @@ function update(dt) {
   state.clock += dt * 2.5;
   if (state.clock >= 1440) { state.clock -= 1440; state.day++; }
   state.fishCd = Math.max(0, state.fishCd - dt);
+  state.buffSpeed = Math.max(0, (state.buffSpeed || 0) - dt);
   // 每 30 秒自动存档
   state.saveTimer = (state.saveTimer || 0) + dt;
   if (state.saveTimer >= 30) {
@@ -4897,6 +4956,7 @@ function winGame() {
 
 function closeModal() {
   if (uiModal === 'book') closeBook();
+  else if (uiModal === 'confirm') closeConfirm();
   else if (uiModal === 'guide') closeGuide();
   else if (uiModal === 'story') closeStory();
 }
@@ -4915,6 +4975,8 @@ $('volSlider').addEventListener('input', e => {
   Sfx.setVolume(Number(e.target.value) / 100);
 });
 $('endMenuBtn').addEventListener('click', () => { clearSave(); location.reload(); });
+$('confirmYes').addEventListener('click', () => { if (confirmYesCallback) confirmYesCallback(); });
+$('confirmNo').addEventListener('click', closeConfirm);
 document.querySelectorAll('[data-ending]').forEach(btn => {
   btn.addEventListener('click', () => {
     if (btn.disabled) return;

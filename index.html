@@ -290,6 +290,14 @@ window.addEventListener('unhandledrejection', function (e) {
   </div>
 </div>
 
+<div id="confirmModal" class="overlay modal hidden">
+  <div class="modal-box story-box">
+    <div class="modal-head"><div><span class="kicker">REST · 休息</span><h3>要睡一觉吗？</h3></div></div>
+    <p id="confirmText" class="modal-desc"></p>
+    <div class="modal-foot"><button id="confirmNo" class="start-mode-btn">不了</button> <button id="confirmYes" class="primary-btn small">睡一觉</button></div>
+  </div>
+</div>
+
 <div id="endModal" class="overlay modal hidden">
   <div class="modal-box story-box end-modal-box">
     <div class="modal-head">
