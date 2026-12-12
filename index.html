@@ -58,6 +58,16 @@ window.addEventListener('unhandledrejection', function (e) {
 <noscript><div class="boot-error-box" style="position:fixed;inset:20px;z-index:99999"><b>需要启用 JavaScript</b><p>请在浏览器设置中允许 JavaScript 后重新打开。</p></div></noscript>
 
 <div id="ui">
+  <div id="sailHud" class="hidden">
+    <div class="sail-title">SAILING · 航行中</div>
+    <div class="sail-bar"><i id="sailBar"></i></div>
+    <div class="sail-meta"><span id="sailPct">0%</span><span id="sailHint">WASD 划桨 · Shift 加速 · E 捅鲨鱼</span></div>
+  </div>
+  <div id="escapeHud" class="hidden">
+    <div class="escape-title">救援小艇 · 还剩 <b id="escapeTime">120</b> 秒</div>
+    <div class="escape-bar"><i id="escapeBar"></i></div>
+    <div class="escape-hint">冲向坠机岛南岸，按 E 登船</div>
+  </div>
   <header id="topbar">
     <div class="brand">
       <span class="brand-mark">LAST<br>SHORE</span>
@@ -70,6 +80,7 @@ window.addEventListener('unhandledrejection', function (e) {
     <div class="top-actions">
       <button id="modeBtn" class="icon-btn mode-btn" title="切换界面模式：自动 / 桌面 / 手机">自动</button>
       <button id="muteBtn" class="icon-btn" title="音效开关">🔊</button>
+      <input id="volSlider" class="vol-slider" type="range" min="0" max="100" value="70" title="音量" aria-label="音量">
       <button id="mobileQuestBtn" class="icon-btn mobile-only" title="生存目标">目标</button>
       <button id="helpBtn" class="icon-btn" title="操作说明">?</button>
     </div>
@@ -158,6 +169,7 @@ window.addEventListener('unhandledrejection', function (e) {
       <button id="startBtn" class="primary-btn">开始求生 <kbd>Enter</kbd></button>
       <button id="continueBtn" class="primary-btn hidden">继续游戏</button>
       <button id="newGameBtn" class="start-mode-btn hidden">新游戏（清除存档）</button>
+      <button id="menuHelpBtn" class="start-mode-btn">操作说明</button>
     </div>
     <div class="start-secondary">
       <button type="button" id="startModeBtn" class="start-mode-btn" aria-label="切换界面布局">界面：自动</button>
@@ -188,17 +200,14 @@ window.addEventListener('unhandledrejection', function (e) {
 <div id="helpModal" class="overlay modal hidden">
   <div class="modal-box help-box">
     <div class="modal-head"><div><span class="kicker">FIELD MANUAL</span><h3>荒岛手册</h3></div><button id="closeHelp" class="icon-btn">✕</button></div>
-    <div class="help-grid">
-      <section><h4>活下来</h4><p>饥饿、口渴和体温归零会持续扣血。夜晚寒冷，靠近燃烧的篝火可以取暖。按 <kbd>R</kbd> 原地休息恢复体力，但时间与消耗不会停下。</p></section>
-      <section><h4>水与食物</h4><p>池塘生水有概率导致肠胃炎，椰子安全。生鱼需要长矛捕捉，在篝火旁点击可烤熟。草药可以治病。庇护所夜晚可睡到清晨。</p></section>
-      <section><h4>工具</h4><p>石斧提高伐木收益。长矛用于捕鱼。水囊让你从池塘取水带走，也能在篝火旁烧开。没有水囊时只能直接饮用生水。</p></section>
-      <section><h4>野兽</h4><p>林子里有野猪，礁石间有岛蛇。靠近时按 <kbd>E</kbd> 攻击；野猪要 4 下木棍或 2 下长矛。受伤后会流血，草药能止血；蛇咬还可能中毒。天黑后野兽更活跃，点火也会把它们引过来。</p></section>
-      <section><h4>获救</h4><p>先在坠机岛取得黑匣子，再到南岸木筏按 <kbd>E</kbd> 打开航海图。雾林岛有铜线圈，环礁岛有蓄电池，沉船湾有柴油，火山岛有点火模块；五件部件齐了再去信号岛。在信号高地组装无线电（另需 9 木材、5 石块、3 纤维），点燃烽火后坚持 <b>180 秒</b>，中途会有两波野兽围攻。烽火会持续消耗燃料，靠近按 <kbd>E</kbd> 添柴。</p></section>
-    </div>
-    <div class="help-actions">
-      <button type="button" id="guideFromHelp" class="guide-link-btn">查看新手指引</button>
-      <button id="helpOk" class="primary-btn small">继续求生</button>
-    </div>
+    <p class="modal-desc"><b>活下来</b>　饥饿、口渴、体温归零会持续掉血；夜晚靠近燃烧的篝火取暖。按 R 原地休息，但时间不会停。</p>
+    <p class="modal-desc"><b>水与食物</b>　池塘生水可能致病，椰子安全；生鱼要用长矛捕，在火边点击可烤熟。草药解毒、止血、回血。</p>
+    <p class="modal-desc"><b>工具与磨损</b>　石斧提高伐木收益，长矛捕鱼防身，水囊可带走生水。HUD 显示耐久，数字变红闪烁就快坏了，得重做。火把用来照亮沉船湾货舱。</p>
+    <p class="modal-desc"><b>岛屿危险</b>　雾林浓雾、野猪冲锋（贴脸后有冷却窗口）；环礁蛇咬中毒（5 秒掉血）；沉船湾没火把超过 10 秒会窒息（不会死，但会掉到 1 血）；火山岛每 15 秒落石，红圈 2 秒后砸下，快跑；信号岛上岛即风暴。</p>
+    <p class="modal-desc"><b>存档与结算</b>　每 30 秒、切岛、建成烽火台自动存档；主菜单有【继续游戏】续档、【新游戏】清档。守住烽火 180 秒即可通关。</p>
+    <p class="modal-desc"><b>桌面按键</b>　<kbd>WASD</kbd> 移动 · <kbd>Shift</kbd> 冲刺 · <kbd>E</kbd> 互动 / 攻击 · <kbd>C</kbd> 制作 · <kbd>R</kbd> 休息 · <kbd>Esc</kbd> 关闭面板 · <kbd>Enter</kbd> 开始 / 继续</p>
+    <p class="modal-desc"><b>手机操作</b>　左下摇杆移动，右下按钮：互动、制作、休息、疾跑；顶部“目标”查看任务。</p>
+    <div class="modal-foot"><button id="guideFromHelp" class="start-mode-btn">查看新手指引</button> <button id="helpOk" class="primary-btn small">继续求生</button></div>
   </div>
 </div>
 
@@ -267,7 +276,7 @@ window.addEventListener('unhandledrejection', function (e) {
 <div id="endModal" class="overlay modal hidden">
   <div class="modal-box story-box end-modal-box">
     <div class="modal-head">
-      <div><span class="kicker">RESCUED · 获救</span><h3>你活下来了</h3></div>
+      <div><span class="kicker" id="endModalKicker">RESCUED · 获救</span><h3 id="endModalTitle">你活下来了</h3></div>
     </div>
     <p id="endModalText" class="end-copy"></p>
     <div id="endModalStats" class="end-stats"></div>

@@ -72,6 +72,8 @@ let storySites = [];
 let enemies = [];
 let rocks = [];
 let particles = [];
+let walls = [];
+let traps = [];
 let seed = 20261103;
 let tNow = 0;
 let lastTime = performance.now();
@@ -126,6 +128,11 @@ const Sfx = {
   master: null,
   ready: false,
   muted: false,
+  volume: 0.7,
+  bgmMode: '',
+  dayGain: null,
+  nightGain: null,
+  bgmDrum: 0,
   ambient: null,
   ambientGain: null,
   ambientOn: false,
@@ -137,10 +144,11 @@ const Sfx = {
     try {
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.muted ? 0 : 0.9;
+      this.master.gain.value = this.muted ? 0 : this.volume;
       this.master.connect(this.ctx.destination);
       this.ready = true;
       this.syncButton();
+      if (state.phase === 'playing') this.playOcean();
     } catch (e) {
       this.ready = false;
     }
@@ -172,6 +180,137 @@ const Sfx = {
 
   chop() { this.tone('triangle', 150, 40, 0.1, 0.35); },
   hurt() { this.tone('sawtooth', 300, 100, 0.2, 0.3); },
+  playItem() { this.tone('sine', 600, 1200, 0.15, 0.28); },
+  savageCry() { this.tone('sawtooth', 520, 170, 0.35, 0.15); },
+  heartbeat() { this.tone('sine', 64, 38, 0.14, 0.32); },
+  alarm() {
+    this.tone('square', 880, 440, 0.45, 0.2);
+    setTimeout(() => this.tone('square', 880, 440, 0.45, 0.2), 520);
+  },
+
+  playOcean() {
+    if (!this.ready || this.ocean || this.muted) return;
+    try {
+      const ctx = this.ctx;
+      const len = Math.floor(ctx.sampleRate * 4);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        last = (last + (Math.random() * 2 - 1) * 0.08) * 0.996;
+        d[i] = last;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 140;
+      const g = ctx.createGain();
+      g.gain.value = 0.02;
+      src.connect(lp); lp.connect(g); g.connect(this.master);
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 0.09;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = 0.012;
+      lfo.connect(lfoGain); lfoGain.connect(g.gain);
+      src.start(); lfo.start();
+      this.ocean = src;
+      this.oceanGain = g;
+      this.oceanLfo = lfo;
+    } catch (e) { this.ocean = null; }
+  },
+
+  stopOcean() {
+    if (!this.ocean) return;
+    try { this.ocean.stop(); this.oceanLfo.stop(); } catch (e) { /* 忽略 */ }
+    this.ocean = null;
+    this.oceanGain = null;
+    this.oceanLfo = null;
+  },
+
+  bgmStart() {
+    if (!this.ready || this.dayGain) return;
+    try {
+      const ctx = this.ctx;
+      const day = ctx.createGain(); day.gain.value = 0;
+      const night = ctx.createGain(); night.gain.value = 0;
+      day.connect(this.master);
+      night.connect(this.master);
+      [130.8, 164.8, 196].forEach((f, i) => {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.value = f;
+        const g = ctx.createGain();
+        g.gain.value = 0.22 / (i + 1);
+        o.connect(g); g.connect(day);
+        o.start();
+      });
+      const ns = ctx.createOscillator();
+      ns.type = 'sawtooth';
+      ns.frequency.value = 55;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 180;
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 0.13;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = 0.008;
+      lfo.connect(lfoGain);
+      lfoGain.connect(night.gain);
+      ns.connect(lp); lp.connect(night);
+      ns.start(); lfo.start();
+      this.dayGain = day;
+      this.nightGain = night;
+    } catch (e) {
+      this.dayGain = null;
+    }
+  },
+
+  setBgm(mode) {
+    if (!this.dayGain || mode === this.bgmMode) return;
+    this.bgmMode = mode;
+    try {
+      const t = this.ctx.currentTime;
+      const dayLevel = mode === 'day' ? 0.02 : 0;
+      const nightLevel = mode === 'night' || mode === 'combat' ? 0.024 : 0;
+      this.dayGain.gain.setTargetAtTime(dayLevel, t, 0.8);
+      this.nightGain.gain.setTargetAtTime(nightLevel, t, 0.8);
+    } catch (e) { /* 忽略 */ }
+  },
+
+  updateBgm(dt) {
+    this.bgmDrum = Math.max(0, (this.bgmDrum || 0) - dt);
+    if (!this.ready || this.muted) { this.setBgm('off'); return; }
+    if (!this.dayGain) this.bgmStart();
+    if (state.phase === 'end' || state.phase === 'menu') { this.setBgm('off'); return; }
+    let near = Infinity;
+    for (const e of enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - state.player.x, e.y - state.player.y);
+      if (d < near) near = d;
+    }
+    const night = isNight();
+    if (near < 300 && state.phase === 'playing') {
+      this.setBgm('combat');
+      if (this.bgmDrum <= 0) {
+        this.bgmDrum = clamp(near / 300, 0.28, 1) * 0.9;
+        this.tone('sine', 72, 44, 0.14, 0.22);
+      }
+    } else {
+      this.setBgm(night ? 'night' : 'day');
+    }
+  },
+
+  setVolume(v) {
+    this.volume = Math.max(0, Math.min(1, Number(v) || 0));
+    try {
+      if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
+    } catch (e) { /* 忽略 */ }
+    try { localStorage.setItem('island_volume', String(this.volume)); } catch (e) { /* 忽略 */ }
+    const slider = document.getElementById('volSlider');
+    if (slider) slider.value = String(Math.round(this.volume * 100));
+  },
 
   ambientStart() {
     if (!this.ready || this.ambient) return;
@@ -229,8 +368,15 @@ const Sfx = {
   setMuted(m) {
     this.muted = !!m;
     try {
-      if (this.master) this.master.gain.value = this.muted ? 0 : 0.9;
+      if (this.master) this.master.gain.value = this.muted ? 0 : this.volume;
     } catch (e) { /* 忽略 */ }
+    if (this.muted) {
+      this.ambientStop();
+      this.ambientOn = false;
+      this.stopOcean();
+    } else if (state.phase === 'playing') {
+      this.playOcean();
+    }
     try { localStorage.setItem('island_muted', this.muted ? '1' : '0'); } catch (e) { /* 忽略 */ }
     this.syncButton();
   },
@@ -244,6 +390,10 @@ const Sfx = {
   }
 };
 try { Sfx.muted = localStorage.getItem('island_muted') === '1'; } catch (e) { /* 忽略 */ }
+try {
+  const v = parseFloat(localStorage.getItem('island_volume'));
+  if (v >= 0 && v <= 1) Sfx.volume = v;
+} catch (e) { /* 忽略 */ }
 
 /* --------------------------- 状态数据 --------------------------- */
 
@@ -263,8 +413,12 @@ const state = {
   toolDur: { axe: 0, spear: 0, waterskin: 0 },
   toolMaxDur: { axe: 100, spear: 120, waterskin: 80 },
   crafted: { axe: false, spear: false, waterskin: false },
-  story: { blackbox: false, coil: false, battery: false, fuel: false, spark: false, camp: false, cave: false, radio: false, raftFixed: false },
+  story: { blackbox: false, coil: false, battery: false, fuel: false, spark: false, camp: false, cave: false, radio: false, raftFixed: false, spareBox: false },
+  achievements: {},
   currentIsland: 0,
+  sailTarget: 0,
+  sailProgress: 0,
+  sailSpeed: 0,
   visited: [true, false, false, false, false, false],
   totalWood: 0,
   sick: false,
@@ -272,6 +426,15 @@ const state = {
   suffocate: false,
   cargoTimer: 0,
   rockTimer: 15,
+  sanityTimer: 0,
+  sanityOn: false,
+  heartbeatT: 0,
+  nightRaidDay: 0,
+  escapeMode: false,
+  escapeTimer: 0,
+  hellMode: false,
+  hellSpawnT: 0,
+  sailEmergency: false,
   resting: false,
   hillFound: false,
   hurt: 0,
@@ -325,12 +488,12 @@ const FOOD = {
 };
 
 const NODE_DEFS = {
-  palm:      { name: '椰子树', verb: '采摘', uses: 4, regrow: 120, energy: 4 },
-  tree:      { name: '丛林树', verb: '砍伐', uses: 3, regrow: 160, energy: 5 },
-  bush:      { name: '浆果丛', verb: '采摘', uses: 3, regrow: 95, energy: 2 },
-  rock:      { name: '岩石', verb: '敲碎', uses: 4, regrow: 200, energy: 7 },
+  palm:      { name: '椰子树', verb: '采摘', uses: 3, regrow: 180, energy: 4 },
+  tree:      { name: '丛林树', verb: '砍伐', uses: 2, regrow: 240, energy: 5 },
+  bush:      { name: '浆果丛', verb: '采摘', uses: 3, regrow: 143, energy: 2 },
+  rock:      { name: '岩石', verb: '敲碎', uses: 3, regrow: 200, energy: 7 },
   driftwood: { name: '漂流木', verb: '拾取', uses: 1, regrow: 0, energy: 2 },
-  herb:      { name: '草药', verb: '采集', uses: 1, regrow: 130, energy: 1 }
+  herb:      { name: '草药', verb: '采集', uses: 1, regrow: 195, energy: 1 }
 };
 
 const RECIPES = [
@@ -338,8 +501,10 @@ const RECIPES = [
   { id: 'spear', name: '长矛', icon: '🔱', kind: '工具', desc: '叉鱼、防身。会损坏。', cost: { wood: 2, stone: 1, fiber: 2 }, once: true },
   { id: 'waterskin', name: '水囊', icon: '🧴', kind: '容器', desc: '装生水带走。会磨损。', cost: { fiber: 3, coconut: 2 }, once: true },
   { id: 'torch', name: '火把', icon: '🕯️', kind: '工具', desc: '照亮货舱。', cost: { wood: 2, fiber: 1 }, once: true },
-  { id: 'campfire', name: '篝火', icon: '🔥', kind: '建筑', desc: '取暖、烤肉。耗柴。', cost: { wood: 5, stone: 3 } },
-  { id: 'shelter', name: '庇护所', icon: '⛺', kind: '建筑', desc: '过夜用。', cost: { wood: 7, fiber: 4 } },
+  { id: 'wall', name: '木栅栏', icon: '🧱', kind: '建筑', desc: '阻挡野兽与野人。', cost: { wood: 4, fiber: 2 } },
+  { id: 'trap', name: '尖刺陷阱', icon: '🪤', kind: '建筑', desc: '踩中扣 3 血并眩晕。', cost: { wood: 3, fiber: 4 } },
+  { id: 'campfire', name: '篝火', icon: '🔥', kind: '建筑', desc: '取暖、烤肉。耗柴。', cost: { wood: 8, stone: 5 } },
+  { id: 'shelter', name: '庇护所', icon: '⛺', kind: '建筑', desc: '过夜用。', cost: { wood: 12, fiber: 8 } },
   { id: 'beacon', name: '无线电烽火台', icon: '🗼', kind: '求救', desc: '部件齐了，上高地。', cost: { wood: 9, stone: 5, fiber: 3 } }
 ];
 
@@ -377,6 +542,8 @@ function generateWorld(islandIndex = 0) {
   fires = [];
   shelters = [];
   enemies = [];
+  walls = [];
+  traps = [];
   rocks = [];
   state.rockTimer = 15;
   wreck = null;
@@ -506,19 +673,19 @@ function generateWorld(islandIndex = 0) {
     if (dist((r.x + 0.5) * TILE, (r.y + 0.5) * TILE, spawn.x, spawn.y) < 42) continue;
     const roll = rand();
     if (t.type === 'sand') {
-      if (roll < 0.048) addNode('palm', r.x, r.y);
-      else if (roll < 0.060) addNode('bush', r.x, r.y);
-      else if (roll < 0.070) addNode('driftwood', r.x, r.y);
+      if (roll < 0.0288) addNode('palm', r.x, r.y);
+      else if (roll < 0.036) addNode('bush', r.x, r.y);
+      else if (roll < 0.046) addNode('driftwood', r.x, r.y);
     } else if (t.type === 'grass') {
-      if (roll < 0.018) addNode('palm', r.x, r.y);
-      else if (roll < 0.075) addNode('bush', r.x, r.y);
-      else if (roll < 0.092) addNode('herb', r.x, r.y);
-      else if (roll < 0.108) addNode('rock', r.x, r.y);
+      if (roll < 0.0108) addNode('palm', r.x, r.y);
+      else if (roll < 0.045) addNode('bush', r.x, r.y);
+      else if (roll < 0.062) addNode('herb', r.x, r.y);
+      else if (roll < 0.0716) addNode('rock', r.x, r.y);
     } else if (t.type === 'jungle') {
-      if (roll < 0.115) addNode('tree', r.x, r.y);
-      else if (roll < 0.152) addNode('bush', r.x, r.y);
-      else if (roll < 0.176) addNode('herb', r.x, r.y);
-      else if (roll < 0.190) addNode('rock', r.x, r.y);
+      if (roll < 0.069) addNode('tree', r.x, r.y);
+      else if (roll < 0.0912) addNode('bush', r.x, r.y);
+      else if (roll < 0.1152) addNode('herb', r.x, r.y);
+      else if (roll < 0.1236) addNode('rock', r.x, r.y);
     }
   }
 
@@ -633,8 +800,12 @@ function generateWorld(islandIndex = 0) {
 
 const ENEMY_DEFS = {
   boar:  { name: '野猪', hp: 4, speed: 86, aggro: 220, damage: 16, radius: 20 },
-  snake: { name: '岛蛇', hp: 1, speed: 100, aggro: 130, damage: 9, radius: 11 }
+  snake: { name: '岛蛇', hp: 1, speed: 100, aggro: 130, damage: 9, radius: 11 },
+  savage: { name: '野人', hp: 3, speed: 128, aggro: 300, damage: 11, radius: 15 },
+  thrower: { name: '掷矛野人', hp: 2, speed: 96, aggro: 330, damage: 0, radius: 15 },
+  elite: { name: '精英野人', hp: 8, speed: 104, aggro: 340, damage: 19, radius: 24, scale: 1.5 }
 };
+let projectiles = [];
 
 function spawnEnemies(spawn) {
   enemies = [];
@@ -691,6 +862,7 @@ function addEnemy(type, x, y, guard = false) {
   enemies.push({
     type, name: def.name, x, y, hp: def.hp, maxHp: def.hp,
     speed: def.speed * mistRage, aggro: def.aggro, damage: def.damage, radius: def.radius,
+    scale: def.scale || 1, watchT: 0, throwCd: 1.2 + rand(), raid: false,
     dir: rand() * Math.PI * 2, phase: rand() * 6.28, wanderT: 0,
     attackCd: 0, stun: 0, hitFlash: 0, dead: false, guard
   });
@@ -719,7 +891,7 @@ function saveCurrentIsland() {
   if (!map.length) return;
   islandCache.set(state.currentIsland, {
     map, reachable, nodes, fires, shelters, wreck, hill, beacon, dock,
-    storySites, enemies,
+    storySites, enemies, walls, traps,
     player: { x: state.player.x, y: state.player.y, dir: state.player.dir },
     camera: { x: camera.x, y: camera.y, tx: camera.tx, ty: camera.ty }
   });
@@ -743,6 +915,8 @@ function loadIsland(index) {
     dock = cached.dock;
     storySites = cached.storySites;
     enemies = cached.enemies;
+    walls = cached.walls || [];
+    traps = cached.traps || [];
     rocks = [];
     state.player.x = cached.player.x;
     state.player.y = cached.player.y;
@@ -915,7 +1089,10 @@ function setupTouchControls() {
       e.preventDefault();
       e.stopPropagation();
       const action = btn.dataset.touch;
-      if (action === 'interact') interact();
+      if (action === 'interact') {
+        if (state.phase === 'sailing') sailPokeShark();
+        else interact();
+      }
       else if (action === 'craft') openCraft();
       else if (action === 'rest') { toggleRest(); btn.classList.toggle('active', state.resting); }
       else if (action === 'sprint') {
@@ -1206,9 +1383,9 @@ function isNight() {
 }
 function darkness() {
   const h = state.clock / 60;
-  if (h >= 20 || h < 5) return 0.60;
-  if (h >= 17) return (h - 17) / 3 * 0.60;
-  if (h < 7) return (1 - (h - 5) / 2) * 0.60;
+  if (h >= 19 || h < 5) return 0.85;
+  if (h >= 17) return (h - 17) / 2 * 0.85;
+  if (h < 7) return (1 - (h - 5) / 2) * 0.85;
   return 0;
 }
 function changeWeather() {
@@ -1323,6 +1500,7 @@ function attackEnemy(e) {
   if (e.hp <= 0) {
     e.dead = true;
     state.kills++;
+    unlockAchievement('first_blood', '首次击杀野兽');
     if (e.type === 'boar') {
       addItem('meat', 2);
       log('野猪倒下', 'good');
@@ -1362,16 +1540,48 @@ function hurtPlayer(amount, source) {
   if (state.stats.health <= 0) endGame(false);
 }
 
+function wallNear(x, y, pad) {
+  for (const w of walls) {
+    if (Math.hypot(w.x - x, w.y - y) < 24 + (pad || 0)) return w;
+  }
+  return null;
+}
+
 function moveEnemy(e, dt, speed) {
   const step = speed * dt;
   const nx = e.x + Math.cos(e.dir) * step;
   const ny = e.y + Math.sin(e.dir) * step;
   let moved = false;
-  if (walkableAt(nx, e.y)) { e.x = nx; moved = true; }
-  if (walkableAt(e.x, ny)) { e.y = ny; moved = true; }
+  if (walkableAt(nx, e.y) && !wallNear(nx, e.y, e.radius * 0.25)) { e.x = nx; moved = true; }
+  if (walkableAt(e.x, ny) && !wallNear(e.x, ny, e.radius * 0.25)) { e.y = ny; moved = true; }
   if (!moved) {
     e.dir += Math.PI * (0.5 + rand() * 0.5);
     e.wanderT = 0.8;
+  }
+}
+
+function updateProjectiles(dt) {
+  for (const pr of projectiles) {
+    pr.x += pr.vx * dt;
+    pr.y += pr.vy * dt;
+    pr.life -= dt;
+    if (!pr.hit && dist(pr.x, pr.y, state.player.x, state.player.y) < 20) {
+      pr.hit = true;
+      hurtPlayer(7, '石矛');
+    }
+  }
+  projectiles = projectiles.filter(pr => pr.life > 0 && !pr.hit);
+}
+
+function spawnRaid() {
+  const n = 3 + Math.floor(rand() * 3);
+  const kinds = [];
+  for (let i = 0; i < n; i++) kinds.push(i < 2 ? 'thrower' : 'savage');
+  if (state.day >= 4) kinds.push('elite');
+  const spawned = spawnAround(kinds, state.player, 430);
+  if (spawned) {
+    Sfx.savageCry();
+    log('夜袭！', 'bad');
   }
 }
 
@@ -1384,8 +1594,81 @@ function updateEnemies(dt) {
     e.stun = Math.max(0, e.stun - dt);
     e.attackCd = Math.max(0, e.attackCd - dt);
     e.sprintCd = Math.max(0, (e.sprintCd || 0) - dt);
+
+    // 尖刺陷阱：踩中扣 3 血 + 眩晕 2 秒
+    const trap = traps.find(t => Math.hypot(t.x - e.x, t.y - e.y) < 18);
+    if (trap) {
+      traps = traps.filter(t => t !== trap);
+      e.hp -= 3;
+      e.stun = 2;
+      e.hitFlash = 0.3;
+      Sfx.chop();
+      log('陷阱命中', 'good');
+      if (e.hp <= 0) { e.dead = true; continue; }
+    }
+
+    // 野人夜袭时优先拆栅栏
+    if (night && (e.type === 'savage' || e.type === 'elite')) {
+      const wall = wallNear(e.x, e.y, 50);
+      if (wall) {
+        e.dir = Math.atan2(wall.y - e.y, wall.x - e.x);
+        e.wallCd = Math.max(0, (e.wallCd || 0) - dt);
+        if (e.wallCd <= 0) {
+          e.wallCd = 1;
+          wall.hp -= e.type === 'elite' ? 3 : 1;
+          if (wall.hp <= 0) {
+            walls = walls.filter(w => w !== wall);
+            log('栅栏被打烂', 'bad');
+            Sfx.chop();
+          } else {
+            state.shake = Math.max(state.shake, 0.12);
+          }
+        }
+        continue;
+      }
+    }
+
     const d = dist(p.x, p.y, e.x, e.y);
-    const aggroRange = e.aggro * (night ? 1.5 : 1);
+    const novice = state.currentIsland === 0 && state.day <= 2 ? 0.5 : 1;
+    const aggroRange = e.aggro * (night ? 1.5 : 1) * novice;
+
+    // 掷矛野人：保持 150 距离，投掷石矛
+    if (e.type === 'thrower') {
+      e.throwCd = Math.max(0, (e.throwCd || 0) - dt);
+      e.dir = Math.atan2(p.y - e.y, p.x - e.x);
+      if (d < 130) moveEnemy(e, dt, e.speed);
+      else if (d > 175) moveEnemy(e, dt, e.speed);
+      if (e.throwCd <= 0 && d < 340) {
+        e.throwCd = 2.4;
+        const a = Math.atan2(p.y - e.y, p.x - e.x);
+        projectiles.push({ x: e.x, y: e.y, vx: Math.cos(a) * 330, vy: Math.sin(a) * 330, life: 1.7 });
+        Sfx.chop();
+      }
+      continue;
+    }
+
+    // 白天：野人盯着玩家看几秒，然后逃跑（心理压力）
+    if ((e.type === 'savage' || e.type === 'elite') && !night && !e.raid) {
+      if (d < e.aggro) {
+        if (e.watchT <= 0) {
+          e.watchT = 2.4 + rand() * 1.6;
+          if (rand() < 0.5) Sfx.savageCry();
+        }
+        e.watchT -= dt;
+        if (e.watchT > 0) {
+          e.dir = Math.atan2(p.y - e.y, p.x - e.x);
+        } else {
+          e.dir = Math.atan2(e.y - p.y, e.x - p.x);
+          moveEnemy(e, dt, e.speed * 1.2);
+        }
+      } else {
+        e.wanderT -= dt;
+        if (e.wanderT <= 0) { e.dir = rand() * Math.PI * 2; e.wanderT = 1.5 + rand() * 2; }
+        moveEnemy(e, dt, e.speed * 0.35);
+      }
+      continue;
+    }
+
     if (e.stun <= 0 && d < aggroRange) {
       e.dir = Math.atan2(p.y - e.y, p.x - e.x);
       // 野猪冲锋：只在拉开距离时加速；贴脸攻击后进入冷却，给玩家逃跑/反击窗口
@@ -1417,6 +1700,9 @@ function getContext() {
   if (state.phase !== 'playing' || uiModal) return null;
   const p = state.player;
   const enemy = nearestEnemy(66);
+  if (state.escapeMode && boat && dist(p.x, p.y, boat.x, boat.y) < 62) {
+    return { type: 'boat', label: '登上救援小艇' };
+  }
   if (enemy) {
     return {
       type: 'enemy', enemy,
@@ -1467,6 +1753,7 @@ function interact() {
   else if (c.type === 'story') inspectStorySite(c.site);
   else if (c.type === 'wreck') lootWreck();
   else if (c.type === 'raft') repairRaft();
+  else if (c.type === 'boat') winGame();
   else if (c.type === 'dock') openMap();
   else if (c.type === 'hill') tryBuildBeacon();
   else if (c.type === 'beacon') addBeaconFuel();
@@ -1530,6 +1817,7 @@ function lootWreck() {
   addItem('herb', 1);
   addItem('canvas', 1);
   addItem('blackbox', 1);
+  Sfx.playItem();
   state.story.blackbox = true;
   state.stats.health = clamp(state.stats.health + 6, 0, 100);
   log('拿到帆布和黑匣子', 'good');
@@ -1712,7 +2000,7 @@ function closeCraft() {
   $('craftModal').classList.add('hidden');
 }
 function openHelp() {
-  if (state.phase !== 'playing') return;
+  if (state.phase !== 'playing' && state.phase !== 'menu') return;
   resetTouchInput();
   $('quest').classList.remove('mobile-open');
   uiModal = 'help';
@@ -1922,6 +2210,7 @@ function inspectStorySite(site) {
       state.story.camp = true;
       site.found = true;
       addItem('coil', 1);
+      Sfx.playItem();
       refreshQuests();
     }
     showStory('CHAPTER II · 西岸旧营地', '潮线以上的帆布', [
@@ -1943,6 +2232,7 @@ function inspectStorySite(site) {
       state.story.cave = true;
       site.found = true;
       addItem('battery', 1);
+      Sfx.playItem();
       refreshQuests();
     }
     showStory('CHAPTER III · 东侧海蚀洞', '潮水退去之后', [
@@ -1963,7 +2253,14 @@ function inspectStorySite(site) {
       state.story.fuel = true;
       site.found = true;
       addItem('fuel', 1);
+      Sfx.playItem();
       refreshQuests();
+    } else if (!state.story.spareBox) {
+      // 隐藏结局的钩子：拿到柴油后回头再搜一次货舱，能找到第二只记录盒
+      state.story.spareBox = true;
+      addItem('blackbox', 1);
+      Sfx.playItem();
+      log('又一只记录盒');
     }
     showStory('CHAPTER IV · 沉船湾', '锈红的货舱', [
       '货轮侧躺在礁盘上，船腹被撕开一道口子。潮水在舱里来回撞，发出空洞的回声。',
@@ -1983,6 +2280,7 @@ function inspectStorySite(site) {
       state.story.spark = true;
       site.found = true;
       addItem('spark', 1);
+      Sfx.playItem();
       refreshQuests();
     }
     showStory('CHAPTER V · 火山岛', '灰烬里的备件箱', [
@@ -2011,7 +2309,7 @@ function storyChapter() {
   return '第一章 · 残骸 · ' + isl.name;
 }
 
-const RAFT_COST = { wood: 10, fiber: 5, canvas: 1 };
+const RAFT_COST = { wood: 15, fiber: 10, canvas: 1 };
 
 function repairRaft() {
   const p = state.player;
@@ -2068,42 +2366,12 @@ function renderMap() {
 
 function travelTo(index) {
   if (index === state.currentIsland) { closeMap(); return; }
-  if (beacon) {
-    log('不能离岛', 'warn');
-    return;
-  }
+  if (beacon) { log('不能离岛', 'warn'); return; }
   if (!islandUnlocked(index)) {
     log(islandRequirement(index) + '，还不能前往' + ISLANDS[index].name + '。', 'warn');
     return;
   }
-  saveCurrentIsland();
-  const firstVisit = !state.visited[index];
-  closeMap();
-  state.clock = (state.clock + 55) % 1440;
-  state.stats.energy = clamp(state.stats.energy - 5, 0, 100);
-  state.stats.hunger = clamp(state.stats.hunger - 3, 0, 100);
-  state.stats.thirst = clamp(state.stats.thirst - 5, 0, 100);
-  loadIsland(index);
-  const isl = ISLANDS[index];
-  if (isl.key === 'signal') {
-    state.weather = 'storm';
-    state.weatherTimer = 120;
-    state.flash = 1;
-    log('风暴锁岛', 'bad');
-  }
-  log('出海 → ' + isl.name, 'warn');
-  if (firstVisit) {
-    setTimeout(() => {
-      if (state.phase !== 'playing' || uiModal) return;
-      showStory('NEW SHORE · ' + isl.en, isl.name, [isl.intro], () => {
-        if (isl.key === 'signal') log('北面高地', 'good');
-        if (isl.key === 'mist') log('西岸有营地', 'warn');
-        if (isl.key === 'reef') log('东侧海蚀洞', 'warn');
-        if (isl.key === 'cove') log('西岸货轮', 'warn');
-        if (isl.key === 'ash') log('废墟有模块', 'bad');
-      });
-    }, 420);
-  }
+  startSailing(index);
 }
 
 function renderCraft() {
@@ -2116,13 +2384,15 @@ function renderCraft() {
     const can = canPay(r.cost) && !owned && missingParts.length === 0;
     const near = r.id !== 'beacon' || nearHill();
     let btn = owned ? '已拥有' : (r.id === 'beacon' ? '建造无线电烽火台' : (r.kind === '建筑' ? '建造' : '制作'));
+    const needAxe = (r.id === 'wall' || r.id === 'trap') && !state.tools.axe;
+    if (needAxe) btn = '需要石斧';
     if (r.id === 'beacon' && !near && !owned) btn = '需靠近信号高地';
     if (r.id === 'beacon' && missingParts.length && !owned) btn = '缺少 ' + missingParts.join(' / ');
     return `<div class="craft-card ${can ? '' : 'locked'}">
       <div class="craft-top"><div class="craft-icon">${r.icon}</div><div><span class="craft-name">${r.name}</span><span class="craft-type">${r.kind}</span></div></div>
       <p class="craft-desc">${r.desc}${r.id === 'beacon' && !near ? '<br><span style="color:#d98b76">你必须在信号高地上才能建造。</span>' : ''}${r.id === 'beacon' && missingParts.length ? `<br><span style="color:#d98b76">还需部件：${missingParts.join('、')}</span>` : ''}</p>
       <div class="craft-cost">${costText(r.cost)}</div>
-      <button class="craft-btn" data-craft="${r.id}" ${can && near ? '' : 'disabled'}>${btn}</button>
+      <button class="craft-btn" data-craft="${r.id}" ${can && near && !needAxe ? '' : (needAxe ? '' : 'disabled')}>${btn}</button>
     </div>`;
   }).join('');
 }
@@ -2135,6 +2405,11 @@ function craft(id) {
   if (id === 'beacon' && !nearHill()) { log('得在高地上建', 'warn'); return; }
   if (id === 'beacon' && missingStoryParts().length) {
     log('缺部件', 'warn');
+    return;
+  }
+  // 栅栏/陷阱需要石斧才能建造
+  if ((id === 'wall' || id === 'trap') && !state.tools.axe) {
+    log('需要一把石斧才能砍伐木材建造', 'warn');
     return;
   }
   if (!canPay(r.cost)) { log('缺材料', 'bad'); return; }
@@ -2172,6 +2447,14 @@ function craft(id) {
   } else if (id === 'shelter') {
     shelters.push({ x: spot.x, y: spot.y });
     log('庇护所搭好', 'good');
+  } else if (id === 'wall') {
+    walls.push({ x: spot.x, y: spot.y, hp: 10, maxHp: 10, rot: state.player.dir });
+    damageTool('axe', 2);
+    log('栅栏立起来', 'good');
+  } else if (id === 'trap') {
+    traps.push({ x: spot.x, y: spot.y, armed: true });
+    damageTool('axe', 2);
+    log('陷阱埋好了', 'good');
   }
   closeCraft();
 }
@@ -2316,6 +2599,7 @@ function updatePlayer(dt) {
   if (sprint) speed = 178 * Math.min(1, len);
   if (state.stats.energy <= 0) speed *= 0.58;
   if (state.resting) speed *= 0.5;
+  if (state.hellMode) speed *= 2;
   const nx = p.x + dx * speed * dt;
   if (walkableAt(nx, p.y)) p.x = nx;
   const ny = p.y + dy * speed * dt;
@@ -2331,8 +2615,8 @@ function updateStats(dt) {
   const night = isNight();
   const rain = state.weather === 'rain' || state.weather === 'storm';
   const storm = state.weather === 'storm';
-  let hungerRate = 0.26;
-  let thirstRate = 0.37;
+  let hungerRate = 0.338;
+  let thirstRate = 0.481;
   if (rain) thirstRate *= 0.68;
   if (state.resting) { hungerRate *= 1.25; thirstRate *= 1.25; }
   s.hunger = clamp(s.hunger - hungerRate * dt, 0, 100);
@@ -2342,14 +2626,20 @@ function updateStats(dt) {
   else if (state.player.moving) s.energy = clamp(s.energy - dt * 0.23, 0, 100);
   else s.energy = clamp(s.energy - dt * 0.035, 0, 100);
 
-  const shel = nearestShelter(110);
-  if (litFireNear(150)) s.warmth = clamp(s.warmth + 11 * dt, 0, 100);
-  else if (night) {
-    let rate = shel ? 0.16 : 0.40;
-    if (storm) rate += 0.17;
+  // 保暖范围缩小：必须贴着篝火/庇护所
+  const shel = nearestShelter(90);
+  const nearFire = litFireNear(125);
+  if (nearFire) {
+    s.warmth = clamp(s.warmth + 11 * dt, 0, 100);
+  } else if (night) {
+    // 夜晚：掉温翻倍；有庇护所减半，风暴再加速
+    let rate = shel ? 0.32 : 0.80;
+    if (storm) rate += 0.34;
     s.warmth = clamp(s.warmth - rate * dt, 0, 100);
+  } else if (rain) {
+    s.warmth = clamp(s.warmth - 0.25 * dt, 0, 100);  // 白天淋雨缓慢失温
   } else {
-    s.warmth = clamp(s.warmth + (rain ? 0.25 : 0.7) * dt, 0, 100);
+    s.warmth = clamp(s.warmth + 0.7 * dt, 0, 100);   // 晴天白昼自然回暖
   }
 
   if (s.warmth < 20) s.health -= (1.0 + (20 - s.warmth) * 0.025) * dt;
@@ -2407,9 +2697,50 @@ function updateRocks(dt) {
   rocks = rocks.filter(rk => rk.t > -0.5);
 }
 
+function updateSanity(dt) {
+  const night = isNight();
+  const lit = litFireNear(125) || state.tools.torch;
+  if (night && !lit && !state.escapeMode) state.sanityTimer += dt;
+  else state.sanityTimer = 0;
+  state.sanityOn = state.sanityTimer > 30;
+  if (state.sanityOn) {
+    state.heartbeatT = (state.heartbeatT || 0) - dt;
+    if (state.heartbeatT <= 0) {
+      state.heartbeatT = 1.15;
+      Sfx.heartbeat();
+    }
+  }
+}
+
+function drawSanity() {
+  if (!state.sanityOn) return;
+  const w = VW, h = VH;
+  const pulse = 0.5 + Math.sin(tNow * 3.1) * 0.2;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(0,0,0,' + pulse + ')';
+  ctx.lineWidth = 9;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 === 0 ? 0 : w;
+    const dir = i % 2 === 0 ? 1 : -1;
+    const baseY = h * (0.15 + 0.13 * i);
+    const sway = Math.sin(tNow * (1.3 + i * 0.17) + i) * 40;
+    ctx.beginPath();
+    ctx.moveTo(side - dir * 30, baseY);
+    ctx.bezierCurveTo(side + dir * 90, baseY + sway, side + dir * 150, baseY - 90 + sway, side + dir * 210, baseY + 40 + sway);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function updateSuffocation(dt) {
   const dark = inCargoHold() && !state.tools.torch;
-  if (!dark) { state.cargoTimer = 0; state.suffocate = false; return; }
+  if (!dark) {
+    if (state.suffocate) unlockAchievement('dark_walker', '摸黑走出货舱');
+    state.cargoTimer = 0;
+    state.suffocate = false;
+    return;
+  }
   state.cargoTimer += dt;
   if (state.cargoTimer <= 10) return;
   if (!state.suffocate) {
@@ -2421,8 +2752,9 @@ function updateSuffocation(dt) {
 }
 
 function update(dt) {
+  if (state.phase === 'sailing') { updateSailing(dt); return; }
   state.gameTime += dt;
-  state.clock += dt * 4.8;
+  state.clock += dt * 2.5;
   if (state.clock >= 1440) { state.clock -= 1440; state.day++; }
   state.fishCd = Math.max(0, state.fishCd - dt);
   // 每 30 秒自动存档
@@ -2454,6 +2786,7 @@ function update(dt) {
     if (state.stats.health <= 0) { endGame(false); return; }
   }
 
+  if (state.day >= 10) unlockAchievement('survivor', '活过 10 天');
   updateRocks(dt);
   updateSuffocation(dt);
   updateParticles(dt);
@@ -2461,10 +2794,38 @@ function update(dt) {
 
   updatePlayer(dt);
   updateEnemies(dt);
+  updateProjectiles(dt);
   updateStats(dt);
   if (isNight() && state.nightWave !== state.day) {
     state.nightWave = state.day;
     if (!(state.resting && nearestShelter(90))) spawnNightHunt();
+  }
+  // 每晚 21:00 野人夜袭
+  const hr = state.clock / 60;
+  if (isNight() && hr >= 21 && state.nightRaidDay !== state.day) {
+    state.nightRaidDay = state.day;
+    spawnRaid();
+  }
+  updateSanity(dt);
+
+  // 最终撤离：120 秒倒计时 + 地狱刷怪
+  if (state.escapeMode) {
+    state.escapeTimer -= dt;
+    updateEscapeHud();
+    state.hellSpawnT = (state.hellSpawnT || 0) - dt;
+    if (state.hellSpawnT <= 0) {
+      state.hellSpawnT = 2;
+      const pool = ['savage', 'savage', 'boar', 'thrower', 'elite'];
+      spawnAround([pool[Math.floor(rand() * pool.length)]], state.player, 420);
+    }
+    if (state.escapeTimer <= 0) {
+      endGame(false, {
+        kicker: 'ABANDONED · 被抛弃的人',
+        title: '被抛弃的人',
+        text: '救援小艇在 120 秒后熄了灯，掉头消失在海雾里。'
+      });
+      return;
+    }
   }
 
   fires.forEach(f => {
@@ -2496,8 +2857,8 @@ function update(dt) {
       beacon.emptyWarned = true;
       log('火灭了！', 'bad');
     }
-    if (beacon.progress >= RESCUE_TIME && state.phase === 'playing') {
-      winGame();
+    if (beacon.progress >= RESCUE_TIME && state.phase === 'playing' && !state.escapeMode) {
+      startEscape();
       return;
     }
   }
@@ -2936,6 +3297,44 @@ function drawStorySites() {
   }
 }
 
+function drawSavage(e, aggro) {
+  const hit = e.hitFlash > 0;
+  ctx.save();
+  ctx.scale(e.scale || 1, e.scale || 1);
+  const swing = Math.sin(tNow * 7 + e.x * 0.1);
+  drawShadow(0, 8, 16, 6, 0.3);
+  ctx.strokeStyle = '#2c251f'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-4, 2); ctx.lineTo(-7 + swing * 2, 10);
+  ctx.moveTo(4, 2); ctx.lineTo(7 - swing * 2, 10);
+  ctx.stroke();
+  ctx.fillStyle = hit ? '#d8c3a8' : '#4a3b2d';
+  ctx.beginPath(); ctx.ellipse(0, -8, 8, 11, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = hit ? '#e8d6bc' : '#3b2f24';
+  ctx.beginPath(); ctx.arc(0, -22, 6.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#b5443a';
+  ctx.beginPath(); ctx.moveTo(-6.5, -25); ctx.lineTo(-2, -32); ctx.lineTo(1, -25); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = isNight() || aggro ? '#e8a05a' : '#151210';
+  ctx.beginPath(); ctx.arc(-2, -22, 1.3, 0, Math.PI * 2); ctx.arc(2.4, -22, 1.3, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#6b5a45'; ctx.lineWidth = 2.4;
+  if (e.type === 'thrower') {
+    ctx.beginPath(); ctx.moveTo(6, -14); ctx.lineTo(18, -40); ctx.stroke();
+    ctx.fillStyle = '#c3c9bd';
+    ctx.beginPath(); ctx.moveTo(18, -40); ctx.lineTo(22, -46); ctx.lineTo(16, -45); ctx.closePath(); ctx.fill();
+  } else {
+    ctx.beginPath(); ctx.moveTo(8, -12); ctx.lineTo(20, -20 + swing * 3); ctx.stroke();
+  }
+  if (e.type === 'elite') {
+    ctx.strokeStyle = 'rgba(190,60,45,.85)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(0, -10, 13, 0.2, 2.6); ctx.stroke();
+  }
+  if (aggro) {
+    ctx.fillStyle = '#e08970'; ctx.font = 'bold 12px Georgia,serif'; ctx.textAlign = 'center';
+    ctx.fillText('!', 0, -40);
+  }
+  ctx.restore();
+}
+
 function drawEnemy(e) {
   if (e.dead) return;
   if (e.x < camera.x - 100 || e.x > camera.x + VW + 100 || e.y < camera.y - 120 || e.y > camera.y + VH + 100) return;
@@ -2981,7 +3380,7 @@ function drawEnemy(e) {
       ctx.fillStyle = '#e08970'; ctx.font = 'bold 12px Georgia,serif'; ctx.textAlign = 'center';
       ctx.fillText('!', 0, -34);
     }
-  } else {
+  } else if (e.type === 'snake') {
     const slither = Math.sin(tNow * 8 + e.y * 0.06);
     drawShadow(0, 6, 18, 5, 0.25);
     ctx.strokeStyle = hit ? '#e8dcc6' : '#596d3e'; ctx.lineWidth = 5; ctx.lineCap = 'round';
@@ -3005,6 +3404,8 @@ function drawEnemy(e) {
       ctx.fillStyle = '#e08970'; ctx.font = 'bold 11px Georgia,serif'; ctx.textAlign = 'center';
       ctx.fillText('!', 6, -20);
     }
+  } else {
+    drawSavage(e, aggro);
   }
   if (e.hp < e.maxHp || aggro) {
     const w = 34;
@@ -3042,6 +3443,65 @@ function inCargoHold() {
   const site = storySites.find(s => s.id === 'fuel');
   if (!site) return false;
   return Math.abs(state.player.x - site.x) < 150 && Math.abs(state.player.y - site.y) < 130;
+}
+
+function drawWall(w) {
+  const ratio = Math.max(0, w.hp / w.maxHp);
+  ctx.save();
+  ctx.translate(w.x, w.y);
+  drawShadow(0, 4, 18, 6, 0.22);
+  ctx.rotate(w.rot || 0);
+  ctx.strokeStyle = '#6b4b2f';
+  ctx.lineWidth = 3;
+  for (let i = -12; i <= 12; i += 8) {
+    ctx.beginPath(); ctx.moveTo(i, -10); ctx.lineTo(i, 10); ctx.stroke();
+  }
+  ctx.strokeStyle = '#8a6238';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-14, -6); ctx.lineTo(14, -6); ctx.moveTo(-14, 6); ctx.lineTo(14, 6); ctx.stroke();
+  if (ratio < 0.6) {
+    ctx.strokeStyle = 'rgba(200,80,60,' + (1 - ratio) + ')';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(-6, -10); ctx.lineTo(2, 4); ctx.lineTo(-3, 9); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawTrap(tr) {
+  ctx.save();
+  ctx.translate(tr.x, tr.y);
+  ctx.fillStyle = 'rgba(20,14,10,.55)';
+  ctx.beginPath(); ctx.ellipse(0, 2, 16, 9, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#8a6238';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 5; i++) {
+    const a = -1.1 + i * 0.55;
+    ctx.beginPath(); ctx.moveTo(Math.cos(a) * 14, Math.sin(a) * 8);
+    ctx.lineTo(Math.cos(a) * 6, Math.sin(a) * 4 - 7); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBoat() {
+  const pulse = 0.5 + Math.sin(tNow * 5) * 0.5;
+  ctx.save();
+  ctx.translate(boat.x, boat.y);
+  ctx.shadowColor = 'rgba(245,225,150,.95)';
+  ctx.shadowBlur = 14 + pulse * 16;
+  ctx.fillStyle = '#c9c3ad';
+  ctx.beginPath();
+  ctx.moveTo(-30, -8); ctx.quadraticCurveTo(0, 16, 30, -8);
+  ctx.quadraticCurveTo(0, -2, -30, -8);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#8e6b45';
+  ctx.fillRect(-4, -20, 8, 14);
+  ctx.fillStyle = '#f0dca0';
+  ctx.beginPath(); ctx.arc(0, -24, 3.4 + pulse * 1.4, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = 'rgba(248,232,180,' + (0.6 + pulse * 0.4) + ')';
+  ctx.font = 'bold 9px "Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('救援小艇', boat.x, boat.y - 34);
 }
 
 function drawDock() {
@@ -3316,7 +3776,8 @@ function drawNight() {
     nctx.fillRect(x - r, y - r, r * 2, r * 2);
   };
   const ps = worldToScreen(state.player.x, state.player.y);
-  hole(ps.x, ps.y, 155, 0.92);
+  const litNear = litFireNear(125) || state.tools.torch;
+  hole(ps.x, ps.y, litNear ? 168 : 60, litNear ? 0.92 : 0.28);
   fires.forEach(f => {
     if (f.fuel <= 0) return;
     const s = worldToScreen(f.x, f.y);
@@ -3488,6 +3949,373 @@ function drawVignette() {
 
 /* --------------------------- 主渲染 --------------------------- */
 
+
+/* --------------------------- 航行（Sailing Phase） --------------------------- */
+
+let sail = { reefs: [], sharks: [], splashes: [], scroll: 0, rdx: 0, hitCd: 0, spawnCd: 2, sharkCd: 9 };
+let boat = null;
+
+function updateSailHud() {
+  const pct = clamp(state.sailProgress || 0, 0, 100);
+  const bar = $('sailBar');
+  const txt = $('sailPct');
+  if (bar) bar.style.width = pct.toFixed(1) + '%';
+  if (txt) txt.textContent = Math.round(pct) + '%';
+}
+
+function updateEscapeHud() {
+  const left = Math.max(0, state.escapeTimer || 0);
+  const t = $('escapeTime');
+  const bar = $('escapeBar');
+  if (t) t.textContent = String(Math.ceil(left));
+  if (bar) bar.style.width = (left / 120 * 100).toFixed(1) + '%';
+}
+
+function startFinale() {
+  state.escapeMode = true;
+  state.hellMode = true;
+  state.escapeTimer = 120;
+  state.hellSpawnT = 0.5;
+  const p = state.player;
+  let bx = dock ? dock.x : p.x + 80;
+  let by = dock ? dock.y - 8 : p.y + 40;
+  if (!walkableAt(bx, by)) { bx = p.x; by = p.y + 26; }
+  boat = { x: bx, y: by };
+  $('escapeHud').classList.remove('hidden');
+  updateEscapeHud();
+  log('上小艇！', 'bad');
+  Sfx.alarm();
+}
+
+function startSailing(index) {
+  saveCurrentIsland();
+  closeMap();
+  state.phase = 'sailing';
+  state.sailTarget = index;
+  state.sailProgress = 0;
+  state.sailSpeed = 0;
+  sail = { reefs: [], sharks: [], splashes: [], scroll: 0, rdx: 0, hitCd: 0, spawnCd: 2, sharkCd: 9 };
+  resetTouchInput(true);
+  keys.clear();
+  $('hud').classList.add('hidden');
+  $('quest').classList.add('hidden');
+  $('mobileCompass').classList.add('hidden');
+  $('sailHud').classList.remove('hidden');
+  log('出海 → ' + ISLANDS[index].name, 'warn');
+  Sfx.playOcean();
+  updateSailHud();
+}
+
+function sailHurt(amount) {
+  state.stats.health = Math.max(0, state.stats.health - amount);
+  state.hurt = Math.max(state.hurt, 0.95);
+  state.shake = Math.max(state.shake, 0.55);
+  Sfx.hurt();
+  if (state.stats.health <= 0) {
+    endGame(false, {
+      kicker: 'LOST AT SEA · 怒海孤舟',
+      title: '怒海孤舟',
+      text: '海浪吞没了你的木筏，也吞没了你最后的希望。'
+    });
+  }
+}
+
+function sailPokeShark() {
+  if (!state.tools.spear) { log('需要长矛', 'warn'); return; }
+  let best = null;
+  sail.sharks.forEach(sh => {
+    if (best === null || Math.abs(sh.y) < Math.abs(best.y)) best = sh;
+  });
+  if (!best || Math.abs(best.y) > 140) { log('没够着', 'warn'); return; }
+  best.gone = true;
+  sail.sharks = sail.sharks.filter(sh => !sh.gone);
+  state.shake = Math.max(state.shake, 0.25);
+  state.sailProgress = Math.min(100, (state.sailProgress || 0) + 3);
+  Sfx.chop();
+  log('捅走鲨鱼', 'good');
+}
+
+function startEscape() {
+  state.escapeMode = true;
+  state.sailEmergency = true;
+  state.flash = 1;
+  state.hurt = 1;
+  state.shake = Math.max(state.shake, 0.6);
+  Sfx.alarm();
+  log('立刻返航！', 'bad');
+  state.sailTarget = 0;
+  state.sailProgress = 0;
+  state.phase = 'sailing';
+  sail = { reefs: [], sharks: [], splashes: [], scroll: 0, rdx: 0, hitCd: 0, spawnCd: 99, sharkCd: 99 };
+  resetTouchInput(true);
+  keys.clear();
+  $('hud').classList.add('hidden');
+  $('quest').classList.add('hidden');
+  $('sailHud').classList.remove('hidden');
+  updateSailHud();
+  setTimeout(() => {
+    if (state.phase === 'sailing') log('船不靠岸！回坠机岛！', 'bad');
+  }, 900);
+}
+
+function updateSailing(dt) {
+  if (state.sailEmergency) {
+    state.hurt = Math.max(0, state.hurt - dt * 1.7);
+    state.flash = Math.max(0, state.flash - dt);
+    state.sailProgress = Math.min(100, (state.sailProgress || 0) + dt * 42);
+    sail.scroll += dt * 240;
+    updateSailHud();
+    if (state.sailProgress >= 100) finishSailing();
+    return;
+  }
+  state.hurt = Math.max(0, state.hurt - dt * 1.7);
+  state.shake = Math.max(0, state.shake - dt * 2.6);
+  state.flash = Math.max(0, state.flash - dt * 2.5);
+
+  let dx = 0, dy = 0;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) dx -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) dx += 1;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) dy -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) dy += 1;
+  dx += touchInput.x || 0;
+  dy += touchInput.y || 0;
+  let mag = Math.min(1, Math.hypot(dx, dy));
+  const storm = state.weather === 'storm';
+  const sprintKey = keys.has('ShiftLeft') || keys.has('ShiftRight') || touchSprint;
+  let paddle = 0;
+
+  if (mag > 0.08) {
+    const sprinting = sprintKey && state.stats.energy > 2;
+    paddle = (sprinting ? 1 : 0.62) * mag;
+    state.stats.energy = clamp(state.stats.energy - (sprinting ? 0.55 : 0.18) * dt, 0, 100);
+    state.sailProgress = Math.min(100, (state.sailProgress || 0) + dt * (sprinting ? 5.4 : 3.4) * (storm ? 0.6 : 1));
+    sail.rdx = clamp(sail.rdx + dx * 150 * dt, -160, 160);
+  } else {
+    sail.rdx *= 0.92;
+  }
+  state.sailSpeed = paddle;
+  sail.scroll += dt * (70 + paddle * 170 + (storm ? 130 : 0));
+  sail.hitCd = Math.max(0, sail.hitCd - dt);
+  sail.spawnCd -= dt;
+  sail.sharkCd -= dt;
+
+  // 暗礁
+  if (sail.spawnCd <= 0) {
+    sail.spawnCd = 2.2 + Math.random() * 2.4;
+    sail.reefs.push({ x: (Math.random() * 2 - 1) * 230, y: 780, r: 26 + Math.random() * 18, rot: Math.random() * 6.28 });
+  }
+  // 鲨鱼
+  if (sail.sharkCd <= 0) {
+    sail.sharkCd = 9 + Math.random() * 6;
+    sail.sharks.push({ x: (Math.random() < 0.5 ? -1 : 1) * 300, y: 660, biteCd: 1.5, gone: false });
+  }
+
+  const approach = paddle * 320 + 45;
+  sail.reefs.forEach(r => {
+    r.y -= approach * dt;
+    if (r.y < -70) r.gone = true;
+    if (sail.hitCd <= 0 && Math.abs(r.y) < 42 && Math.abs(r.x - sail.rdx) < r.r + 16) {
+      sail.hitCd = 1.3;
+      state.shake = Math.max(state.shake, 0.7);
+      sailHurt(10);
+      log('撞礁！', 'bad');
+      r.gone = true;
+    }
+  });
+  sail.reefs = sail.reefs.filter(r => !r.gone);
+
+  sail.sharks.forEach(sh => {
+    sh.y -= 115 * dt;
+    sh.x += (sail.rdx - sh.x) * Math.min(1, dt * 1.1);
+    sh.biteCd = Math.max(0, (sh.biteCd || 0) - dt);
+    if (sh.y < 40 && sh.y > -30 && sh.biteCd <= 0) {
+      sh.biteCd = 2.6;
+      state.shake = Math.max(state.shake, 0.55);
+      sailHurt(8);
+      log('鲨鱼咬筏！', 'bad');
+    }
+    if (sh.y < -140) sh.gone = true;
+  });
+  sail.sharks = sail.sharks.filter(s => !s.gone);
+
+  if (paddle > 0 && Math.random() < dt * 24) {
+    sail.splashes.push({
+      x: (Math.random() < 0.5 ? -1 : 1) * (34 + Math.random() * 22),
+      y: 8 + Math.random() * 12,
+      vx: (Math.random() * 2 - 1) * 40,
+      vy: -30 - Math.random() * 50,
+      life: 0.45 + Math.random() * 0.25,
+      max: 0.7
+    });
+  }
+  sail.splashes.forEach(sp => { sp.life -= dt; sp.x += sp.vx * dt; sp.y += sp.vy * dt; });
+  sail.splashes = sail.splashes.filter(sp => sp.life > 0);
+
+  updateSailHud();
+  if ((state.sailProgress || 0) >= 100) finishSailing();
+}
+
+function finishSailing() {
+  const idx = state.sailTarget;
+  const isl = ISLANDS[idx];
+  const firstVisit = !state.visited[idx];
+  state.phase = 'playing';
+  state.sailProgress = 0;
+  $('sailHud').classList.add('hidden');
+  $('hud').classList.remove('hidden');
+  $('quest').classList.remove('hidden');
+  $('mobileCompass').classList.remove('hidden');
+  loadIsland(idx);
+  state.clock = (state.clock + 55) % 1440;
+  state.stats.energy = clamp(state.stats.energy - 5, 0, 100);
+  state.stats.hunger = clamp(state.stats.hunger - 3, 0, 100);
+  state.stats.thirst = clamp(state.stats.thirst - 5, 0, 100);
+  if (isl.key === 'signal') {
+    state.weather = 'storm';
+    state.weatherTimer = 120;
+    state.flash = 1;
+    log('风暴锁岛', 'bad');
+  }
+  log('上岸了', 'good');
+  Sfx.playItem();
+  if (state.sailEmergency) {
+    state.sailEmergency = false;
+    startFinale();
+    return;
+  }
+  if (firstVisit) {
+    setTimeout(() => {
+      if (state.phase !== 'playing' || uiModal) return;
+      showStory('NEW SHORE · ' + isl.en, isl.name, [isl.intro], () => {
+        if (isl.key === 'signal') log('北面高地', 'good');
+        if (isl.key === 'mist') log('西岸有营地', 'warn');
+        if (isl.key === 'reef') log('东侧海蚀洞', 'warn');
+        if (isl.key === 'cove') log('西岸货轮', 'warn');
+        if (isl.key === 'ash') log('废墟有模块', 'bad');
+      });
+    }, 420);
+  }
+}
+
+function renderSailing() {
+  const storm = state.weather === 'storm';
+  const w = VW, h = VH;
+  const sx = state.shake > 0 ? Math.sin(tNow * 74) * state.shake * 14 : 0;
+  const sy = state.shake > 0 ? Math.cos(tNow * 61) * state.shake * 10 : 0;
+
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, storm ? '#031018' : '#06222f');
+  g.addColorStop(1, storm ? '#010a10' : '#0b3d4e');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  // 滚动海浪线
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.strokeStyle = storm ? 'rgba(120,160,180,.16)' : 'rgba(140,200,215,.2)';
+  ctx.lineWidth = 2;
+  const gap = 46;
+  for (let i = -2; i < h / gap + 2; i++) {
+    const y = ((i * gap) + (sail.scroll % gap)) % (h + gap) - gap;
+    ctx.beginPath();
+    for (let x = -20; x <= w + 20; x += 20) {
+      const yy = y + Math.sin((x + tNow * 40 + i * 30) * 0.02) * 6;
+      if (x === -20) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  const cx = w / 2, cy = h * 0.55;
+
+  // 暗礁
+  sail.reefs.forEach(r => {
+    ctx.save();
+    ctx.translate(cx + r.x + sx, cy + r.y * 0.85 + sy);
+    ctx.rotate(r.rot);
+    ctx.fillStyle = storm ? '#0b0f12' : '#14191c';
+    ctx.beginPath();
+    ctx.moveTo(-r.r, r.r * 0.6);
+    ctx.lineTo(-r.r * 0.5, -r.r);
+    ctx.lineTo(r.r * 0.4, -r.r * 0.7);
+    ctx.lineTo(r.r, r.r * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(200,215,220,.22)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  });
+
+  // 鲨鱼鳍
+  sail.sharks.forEach(sh => {
+    const fx = cx + sh.x + sx;
+    const fy = cy + sh.y * 0.85 + sy;
+    ctx.fillStyle = storm ? '#0d1417' : '#182126';
+    ctx.beginPath();
+    ctx.moveTo(fx - 13, fy);
+    ctx.quadraticCurveTo(fx, fy - 27, fx + 13, fy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(230,240,240,.32)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  });
+
+  // 木筏与玩家
+  const bob = Math.sin(tNow * 2.1) * 3;
+  const rx = cx + sail.rdx + sx;
+  const ry = cy + bob + sy;
+  ctx.save();
+  ctx.translate(rx, ry);
+  ctx.fillStyle = 'rgba(0,0,0,.32)';
+  ctx.beginPath(); ctx.ellipse(0, 18, 72, 16, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#6b4b2f';
+  ctx.fillRect(-48, -10, 96, 20);
+  ctx.strokeStyle = '#8a6238';
+  ctx.lineWidth = 2;
+  for (let i = -40; i <= 40; i += 16) {
+    ctx.beginPath(); ctx.moveTo(i, -10); ctx.lineTo(i, 10); ctx.stroke();
+  }
+  ctx.fillStyle = '#a84430';
+  ctx.beginPath(); ctx.ellipse(0, -17, 7.5, 9.5, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#d7a87c';
+  ctx.beginPath(); ctx.arc(0, -28, 6.2, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#34251c';
+  ctx.beginPath(); ctx.arc(0, -30, 6.3, Math.PI, Math.PI * 2); ctx.fill();
+  const stroke = Math.sin(tNow * 7) * 12 * (state.sailSpeed || 0);
+  ctx.strokeStyle = '#8a6238';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(-6, -16); ctx.lineTo(-27, 8 + stroke); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(6, -16); ctx.lineTo(27, 8 - stroke); ctx.stroke();
+  ctx.restore();
+
+  // 水花
+  sail.splashes.forEach(sp => {
+    ctx.fillStyle = 'rgba(225,242,246,' + Math.max(0, Math.min(1, sp.life / (sp.max || 0.7))) + ')';
+    ctx.beginPath(); ctx.arc(rx + sp.x, ry + sp.y, 2.2, 0, Math.PI * 2); ctx.fill();
+  });
+
+  // 风暴：变黑 + 视野受限
+  if (storm) {
+    ctx.fillStyle = 'rgba(2,10,16,.35)';
+    ctx.fillRect(0, 0, w, h);
+    const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.16, w / 2, h / 2, Math.max(w, h) * 0.62);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,.74)');
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, w, h);
+  }
+  if (state.hurt > 0) {
+    ctx.fillStyle = 'rgba(150,28,20,' + (state.hurt * 0.22) + ')';
+    ctx.fillRect(0, 0, w, h);
+  }
+  if (state.flash > 0) {
+    ctx.fillStyle = 'rgba(218,236,236,' + (state.flash * 0.18) + ')';
+    ctx.fillRect(0, 0, w, h);
+  }
+}
+
 function render() {
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.clearRect(0, 0, VW, VH);
@@ -3495,6 +4323,7 @@ function render() {
   ctx.fillStyle = '#092f43';
   ctx.fillRect(0, 0, VW, VH);
 
+  if (state.phase === 'sailing') { renderSailing(); return; }
   if (!map.length) return;
 
   const shake = state.shake > 0 ? state.shake : 0;
@@ -3506,6 +4335,7 @@ function render() {
   drawHillMarker();
   drawStorySites();
   drawDock();
+  if (boat) drawBoat();
   drawWreck();
   drawRocks();
 
@@ -3516,6 +4346,8 @@ function render() {
   }
   fires.forEach(f => drawables.push({ y: f.y, fn: () => drawFire(f) }));
   shelters.forEach(s => drawables.push({ y: s.y, fn: () => drawShelter(s) }));
+  walls.forEach(w => drawables.push({ y: w.y, fn: () => drawWall(w) }));
+  traps.forEach(tr => drawables.push({ y: tr.y, fn: () => drawTrap(tr) }));
   enemies.forEach(e => drawables.push({ y: e.y, fn: () => drawEnemy(e) }));
   if (beacon) drawables.push({ y: beacon.y, fn: drawBeacon });
   drawables.push({ y: state.player.y, fn: drawPlayer });
@@ -3526,6 +4358,7 @@ function render() {
   ctx.restore();
 
   drawNight();
+  drawSanity();
   if (inCargoHold()) {
     const ps = worldToScreen(state.player.x, state.player.y);
     const hasTorch = !!state.tools.torch;
@@ -3596,10 +4429,42 @@ function render() {
 /* --------------------------- 存档 --------------------------- */
 
 const SAVE_KEY = 'last_shore_save';
+const ACHV_KEY = 'last_shore_achv';
+const HIDDEN_TEXT = '救援船靠岸了。但走下来的不是平民，而是穿着防化服、端着步枪的军人。他们粗暴地收走了你的黑匣子，把你按在担架上。你听见领队低声说：‘确认海燕 704 的残骸无人生还，带他走。’ 你活下来了，但这片海里的秘密，永远不见天日。';
+
+function loadAchievements() {
+  try { state.achievements = Object.assign({}, JSON.parse(localStorage.getItem(ACHV_KEY) || '{}')); } catch (e) { state.achievements = {}; }
+}
+loadAchievements();
+
+function saveAchievements() {
+  try { localStorage.setItem(ACHV_KEY, JSON.stringify(state.achievements)); } catch (e) { /* 忽略 */ }
+}
+
+function unlockAchievement(id, title) {
+  if (!state.achievements || state.achievements[id]) return false;
+  state.achievements[id] = Date.now();
+  saveAchievements();
+  const el = document.createElement('div');
+  el.className = 'achv-toast';
+  const head = document.createElement('b');
+  head.textContent = '⭐ 成就解锁';
+  const body = document.createElement('span');
+  body.textContent = title;
+  el.appendChild(head);
+  el.appendChild(body);
+  document.body.appendChild(el);
+  requestAnimationFrame(() => el.classList.add('show'));
+  setTimeout(() => {
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), 500);
+  }, 3200);
+  return true;
+}
 const END_TEXT = '刺眼的探照灯从海平线上扫来，伴随着低沉的汽笛声。你瘫坐在高地上，看着烽火台最后一根木柴烧成灰烬。救援船的舷梯放了下来……你活下来了，但那些被埋在火山灰和旧日志里的秘密，也许永远都不会有人知道了。';
 
 function saveGame() {
-  if (state.phase !== 'playing') return false;
+  if (state.phase !== 'playing' || state.escapeMode) return false;
   try {
     saveCurrentIsland();
     // 深拷贝后剔除临时数据；islandCache 是 Map，序列化前转数组
@@ -3636,6 +4501,7 @@ function loadGame() {
     uiModal = null;
     $('start').classList.add('hidden');
     loadIsland(state.currentIsland);
+    Sfx.playOcean();
     particles = [];
     rocks = [];
     state.phase = 'playing';
@@ -3677,7 +4543,11 @@ function showEndModal() {
   $('finale').classList.add('hidden');
   $('end').classList.add('hidden');
   $('quest').classList.remove('mobile-open');
-  $('endModalText').textContent = END_TEXT;
+  $('endModalText').textContent = (state.inv.blackbox || 0) > 0 ? HIDDEN_TEXT : END_TEXT;
+  const isHidden = (state.inv.blackbox || 0) > 0;
+  $('endModalKicker').textContent = isHidden ? 'THE COVER-UP · 被掩盖的真相' : 'RESCUED · 获救';
+  $('endModalTitle').textContent = isHidden ? '被掩盖的真相' : '你活下来了';
+  $('endModal').classList.toggle('hidden-ending', isHidden);
   const s = state.stats;
   const status = (s.hunger > 0 ? '没饿死' : '饿过') + '、' + (s.warmth > 0 ? '没冻死' : '冻过');
   $('endModalStats').innerHTML = `
@@ -3695,6 +4565,7 @@ function showEndModal() {
 function startGame() {
   if (state.phase !== 'menu') return;
   state.phase = 'playing';
+  Sfx.playOcean();
   $('start').classList.add('hidden');
   log('你醒了', 'warn');
   log('先搜残骸', 'warn');
@@ -3711,10 +4582,11 @@ function startGame() {
   }
 }
 
-function endGame(won) {
+function endGame(won, custom) {
   if (state.phase === 'end') return;
   state.phase = 'end';
   state.resting = false;
+  $('sailHud').classList.add('hidden');
   Sfx.ambientStop();
   clearSave();
   uiModal = null;
@@ -3722,11 +4594,11 @@ function endGame(won) {
   $('quest').classList.remove('mobile-open');
   $('finale').classList.add('hidden');
   $('end').classList.remove('hidden');
-  $('endKicker').textContent = won ? 'RESCUED · 获救' : 'THE END · 长眠于此';
-  $('endTitle').textContent = won ? '你获救了' : '你倒下了';
-  $('endText').textContent = won
+  $('endKicker').textContent = (custom && custom.kicker) || (won ? 'RESCUED · 获救' : 'THE END · 长眠于此');
+  $('endTitle').textContent = (custom && custom.title) || (won ? '你获救了' : '你倒下了');
+  $('endText').textContent = (custom && custom.text) || (won
     ? '救援船的汽笛穿过晨雾。你带回了黑匣子、线圈、蓄电池、柴油和点火模块，也带回了那本 1987 年的日志。岛上还有人没能等到这一天——但这一次，信号传出去了。'
-    : '海风还在吹，潮水照常涨落。下一次，记得在太阳落下之前把火生起来，也别忘了林子里的东西。';
+    : '海风还在吹，潮水照常涨落。下一次，记得在太阳落下之前把火生起来，也别忘了林子里的东西。');
   $('endStats').innerHTML = `<div><b>${state.day}</b><span>生存天数</span></div>
     <div><b>${fires.length}</b><span>点燃篝火</span></div>
     <div><b>${state.kills}</b><span>击退野兽</span></div>
@@ -3756,6 +4628,12 @@ $('continueBtn').addEventListener('click', () => {
   if (!loadGame()) { clearSave(); syncMenuButtons(); }
 });
 $('newGameBtn').addEventListener('click', () => { clearSave(); location.reload(); });
+$('menuHelpBtn').addEventListener('click', openHelp);
+$('volSlider').addEventListener('input', e => {
+  Sfx.init();
+  Sfx.resume();
+  Sfx.setVolume(Number(e.target.value) / 100);
+});
 $('endMenuBtn').addEventListener('click', () => { clearSave(); location.reload(); });
 
 // 音效：首次点击/按键后再初始化，绕过浏览器自动播放限制
@@ -3825,6 +4703,11 @@ window.addEventListener('keydown', e => {
     else if (state.phase === 'end') location.reload();
     return;
   }
+  if (state.phase === 'sailing') {
+    if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(e.code)) keys.add(e.code);
+    if (e.code === 'KeyE' && !e.repeat) sailPokeShark();
+    return;
+  }
   if (state.phase !== 'playing') return;
   if (e.code === 'Escape') {
     if (uiModal) closeModal();
@@ -3857,7 +4740,8 @@ function frame(now) {
   const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
   lastTime = now;
   tNow += dt;
-  if (state.phase === 'playing' && !uiModal) update(dt);
+  Sfx.updateBgm(dt);
+  if ((state.phase === 'playing' || state.phase === 'sailing') && !uiModal) update(dt);
   render();
   if (now - hudLast > 110) {
     updateHUD();
@@ -3868,6 +4752,8 @@ function frame(now) {
 
 applyInterfaceMode();
 Sfx.syncButton();
+const volEl = $('volSlider');
+if (volEl) volEl.value = String(Math.round(Sfx.volume * 100));
 syncMenuButtons();
 resize();
 generateWorld(0);

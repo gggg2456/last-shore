@@ -269,6 +269,16 @@ kbd{font-family:inherit;font-size:10px;font-weight:400;color:#c9d1c5;border:1px 
 .end-copy{font-size:11px;line-height:2;color:#9fae9f;letter-spacing:.6px;margin:18px 0 20px}
 .end-modal-actions{text-align:center;margin-bottom:6px}
 .end-modal-box .end-stats{flex-wrap:wrap;gap:16px 24px}
+.achv-toast{position:fixed;top:18px;right:18px;z-index:9999;display:flex;flex-direction:column;gap:3px;padding:10px 15px;
+  border:1px solid rgba(228,163,83,.65);border-left:3px solid #e4a353;border-radius:2px;
+  background:linear-gradient(135deg,rgba(62,43,18,.96),rgba(26,18,9,.96));color:#f3d9a4;
+  box-shadow:0 10px 34px rgba(0,0,0,.5);font-size:11px;letter-spacing:1px;
+  transform:translateX(120%);opacity:0;transition:transform .35s ease,opacity .35s ease}
+.achv-toast.show{transform:none;opacity:1}
+.achv-toast b{font-size:10px;color:#ffd98a;letter-spacing:2px}
+.achv-toast span{font-weight:700;color:#fff3d6;font-size:12px}
+#endModal.hidden-ending .modal-box{border-color:rgba(210,80,60,.5);box-shadow:0 24px 90px rgba(120,20,10,.45)}
+#endModal.hidden-ending h3{color:#f0c0b0}
 
 @media(max-width:900px){
   #hud{width:190px;top:92px;left:12px}
@@ -801,3 +811,19 @@ body.mode-mobile .end-stats { gap: 16px; }
   .guide-prev { padding: 6px 10px; font-size: 8px; }
   .guide-nav .primary-btn { padding: 6px 12px; font-size: 8px; }
 }
+
+#sailHud{position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:40;width:min(520px,80vw);text-align:center;pointer-events:none}
+.sail-title{font:500 9px Georgia,serif;letter-spacing:4px;color:#e4a353;margin-bottom:6px}
+.sail-bar{height:8px;border:1px solid rgba(228,163,83,.4);background:rgba(4,16,20,.72);border-radius:4px;overflow:hidden}
+.sail-bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#7fc7d4,#e4a353);transition:width .12s linear}
+.sail-meta{display:flex;justify-content:space-between;margin-top:6px;font-size:9px;letter-spacing:1px;color:#9db2ac}
+
+#escapeHud{position:fixed;left:50%;top:16px;transform:translateX(-50%);z-index:41;width:min(520px,84vw);text-align:center;pointer-events:none}
+.escape-title{font:500 12px "Microsoft YaHei",sans-serif;letter-spacing:2px;color:#f0b0a0;margin-bottom:6px;text-shadow:0 0 12px rgba(200,40,30,.6)}
+.escape-title b{color:#ff6a52;font-size:15px}
+.escape-bar{height:9px;border:1px solid rgba(220,80,60,.6);background:rgba(20,4,4,.8);border-radius:4px;overflow:hidden}
+.escape-bar i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#c9412f,#f0a24a);transition:width .15s linear}
+.escape-hint{margin-top:5px;font-size:9px;letter-spacing:1px;color:#e2a396}
+
+.vol-slider{width:74px;height:14px;margin:0 2px;accent-color:#e4a353;cursor:pointer;background:transparent}
+body.mode-mobile .vol-slider{width:58px}
