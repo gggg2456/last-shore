@@ -463,58 +463,53 @@ const state = {
 const STORY_DB = {
   wreck: {
     name: '坠机岛', main: [
-      { id: 'wreck_cockpit', title: '机长的最后录音', text: '录音机发出沙沙的杂音。机长说：‘这里是海燕704……我们偏离了航线。军方让我们运送的货舱铁皮箱，里面根本不是气象站补给。1987年坠毁的货轮里有他们不想让我们看的东西……’ 录音在此中断。' },
-      { id: 'wreck_cargo', title: '军用物资', text: '你用石头砸开了生锈的铁箱。里面没有救援物资，只有一把【黑匣子钥匙】，以及一份印着机密印章的海图。原来这根本不是一架普通的客机。' }
+      { id: 'wreck_cockpit', title: '断裂的驾驶舱', carrier: '录音笔，背景有极大的风声', text: '妈的……别按了！操，他们到底带了什么上飞机……紧急迫降……向南……' },
+      { id: 'wreck_cargo', title: '货舱铁皮箱', carrier: '夹在防弹衣里的一张收据', text: '这不是客机。谁家客机装防弹衣？我们被耍了。' }
     ],
     lore: [
-      { id: 'wreck_diary', title: '乘客的日记', text: '‘如果你们看到这页纸，说明我已经死了。我听见货舱里有东西在撞铁皮。它们不像是人。’' },
-      { id: 'wreck_graffiti', title: '货舱涂鸦', text: '用血画的警告符号：‘不要靠近高地，不要让它们听见。’' }
+      { id: 'wreck_diary', title: '乘客的日记', carrier: '撕下来的登机牌背面', text: '胳膊破了。用衬衫捂了。隔壁的女人一直在哭，她说后面货舱有东西在挠铁皮。烦死了。' }
     ]
   },
   mist: {
     name: '雾林岛', main: [
-      { id: 'mist_camp', title: '1987年的守岛人', text: '帐篷里只剩下一台报废的旧电台和半张手绘图纸。图纸上画着岛北面的高地和一组奇怪的频率。日志上写着：‘林子里的东西在变异。我们必须把线圈带走藏起来。’' },
-      { id: 'mist_altar', title: '野人的祭坛', text: '几根藤蔓缠绕着石柱，【铜线圈】被死死绑在顶端。周围散落着野兽的白骨。你割断藤蔓拿到线圈，听见林子里传来一声震耳欲聋的尖叫。' }
+      { id: 'mist_camp', title: '废弃营地', carrier: '一本发霉的巡逻日志', text: '第4天。补给没了。吃草根，拉肚子。林子里全是虫子。该死。' },
+      { id: 'mist_altar', title: '林间血祭', carrier: '骨堆旁刻在树皮上的字', text: '别出声。别拿火。它们晚上会转圈。线圈在中间。谁拿谁死。' }
     ],
     lore: [
-      { id: 'mist_letter', title: '守岛人最后的信', text: '‘军方切断了补给。他们打算封岛。我不想变成那些怪物。’' },
-      { id: 'mist_scratches', title: '藤蔓下的抓痕', text: '岩石上有五道深深的指甲抓痕。抓痕的高度，比正常人高出一倍。' }
+      { id: 'mist_letter', title: '守岛人的便签', carrier: '烂帐篷里的纸条', text: '我宁愿去海里喂鲨鱼，也不想和林子里那些长毛的疯子玩捉迷藏。' }
     ]
   },
   reef: {
     name: '环礁岛', main: [
-      { id: 'reef_shallow', title: '幸存者的避难所', text: '退潮后，礁石间露出一具穿着潜水服的骸骨。你从防水袋里找到了一份海图，上面标注了一个巨大的海蚀洞坐标。‘电池在洞里。海水会吃掉一切。’' },
-      { id: 'reef_cave', title: '封存五年的记录', text: '你搬开沉重的【蓄电池】，发现下面压着一本黑色封皮的记录本。‘1987年10月。实验体脱逃。它们能在黑暗中视物。我们唤醒了岛。’' }
+      { id: 'reef_shallow', title: '退潮的礁石', carrier: '防水袋里的半张海图', text: '电池在洞里。我腿断了进不去。水太冷。要是有人看到，拿走吧。别回头。' },
+      { id: 'reef_cave', title: '海蚀洞深处', carrier: '刻在电池外壳上的划痕', text: '别信无线电。它们是跟着声音来的。' }
     ],
     lore: [
-      { id: 'reef_mural', title: '洞窟壁画', text: '古老的岩画上，画着一群人抬着一个发光的箱子。第二幅画里，那群人身上长出了野兽的毛发。第三幅画……画着你，举着火把站在中间。' },
-      { id: 'reef_note', title: '避难者的绝笔', text: '‘它们不敲门。它们只是站在洞口，等火熄灭。’' }
+      { id: 'reef_mural', title: '洞窟壁画', carrier: '洞穴深处的岩画', text: '一群小人拿着棍子，围着一只巨大的黑影。黑影上画着个十字架一样的东西。看不懂。' }
     ]
   },
   cove: {
     name: '沉船湾', main: [
-      { id: 'cove_bridge', title: '生锈的钥匙', text: '你在倾斜的舵轮下方找到了船长室的钥匙。墙上用血写着：‘船底有毒，别下去。’ 但柴油的味道从下面的缝隙里飘了上来。' },
-      { id: 'cove_hold', title: '1987年的货单', text: '你用钥匙打开了底层货舱门。在舀出【柴油】的同时，你看到了舱壁上的货运清单：‘代号：海燕。数量：30个培养舱。目的地：北纬13度禁航区。’' }
+      { id: 'cove_bridge', title: '倾斜的驾驶室', carrier: '生锈的航海日志', text: '底舱有声音。我锁了门。千万别开。钥匙我扔了。' },
+      { id: 'cove_hold', title: '底层货舱', carrier: '货单背面', text: '这根本不是油。这是什么东西？那声音还在响。我受不了了。' }
     ],
     lore: [
-      { id: 'cove_curse', title: '水手的诅咒', text: '‘我们运的不是货，是魔鬼。它们在夜里发出像婴儿一样的哭声。’' },
-      { id: 'cove_dents', title: '船舱深处的抓痕', text: '底舱的钢板上全是从内侧敲击的凹痕。它们被关在这里，活活饿死了。' }
+      { id: 'cove_curse', title: '水手的字', carrier: '舱壁上的血字', text: '它们怕光。别关灯。别关灯。' }
     ]
   },
   ash: {
     name: '火山岛', main: [
-      { id: 'ash_station', title: '气象员的绝望', text: '观测站的钢铁骨架下压着一具焦黑的尸体。遗书上写着：‘火山要醒了。军方启动了焦土计划。点火模块在熔岩隧道里，拿上它，快跑。’' },
-      { id: 'ash_tunnel', title: '核心点火模块', text: '你顶着令人窒息的热浪，在隧道深处找到了泛着金属光泽的【点火模块】。岩壁上写着一行字：‘把信号发出去，哪怕引来的是恶魔。’' }
+      { id: 'ash_station', title: '坍塌的观测站', carrier: '烧了一半的笔记本', text: '拿上模块走。火山要……' },
+      { id: 'ash_tunnel', title: '高温的隧道', carrier: '地上用脚划出来的土印', text: '去死吧。都去死吧。' }
     ],
     lore: [
-      { id: 'ash_log', title: '焦黑的实验日志', text: '‘第45天。变异体开始畏惧火焰。它们的细胞结构不支持高温。’' },
-      { id: 'ash_letter', title: '一封没寄出的家书', text: '‘亲爱的，如果我没回去，别找我。这座岛吃掉了太多人。’' }
+      { id: 'ash_log', title: '日记', carrier: '扯烂的几页纸', text: '哮喘犯了。药没了。呼吸像吞沙子。' }
     ]
   },
   signal: {
     name: '信号岛', main: [
-      { id: 'signal_letter', title: '选择你的结局', text: '气象塔的残骸里，风化的白骨握着一封信。信封上有两个被烧毁的邮戳：‘海岸警卫队（公开）’与‘海军第七舰队（机密）’。你该怎么发送信号？' },
-      { id: 'signal_tower', title: '最后的信号', text: '组装完毕。你按下了开关。灯塔亮起，远处的海平线上，一个巨大的黑影正在缓缓靠近。' }
+      { id: 'signal_letter', title: '悬崖边的信', carrier: '白骨手里死死攥着的纸条', text: '只能听天由命了。这破机器根本修不好。' },
+      { id: 'signal_tower', title: '残破的气象塔', carrier: '系统提示', text: '接好了。按下去，要么得救，要么引来疯子。' }
     ],
     lore: []
   }
@@ -2230,7 +2225,9 @@ function renderNoteDetail() {
     return;
   }
   box.innerHTML = '<div class="notes-kicker">' + islName + '</div>'
-    + '<h4>' + e.title + '</h4><p>' + e.text + '</p>';
+    + '<h4>' + e.title + '</h4>'
+    + (e.carrier ? '<div class="notes-carrier">[' + e.carrier + ']</div>' : '')
+    + '<p>' + e.text + '</p>';
 }
 
 function nearestLore(maxDist = 60) {
@@ -2249,7 +2246,8 @@ function collectLore(site) {
   state.lore[site.id] = true;
   Sfx.playItem();
   log('档案+1', 'good');
-  showStory('ARCHIVE · 档案', site.title, [site.text]);
+  const carrier = (LORE_INDEX[site.id] && LORE_INDEX[site.id].carrier) || '';
+  showStory('ARCHIVE · 档案', site.title, [(carrier ? '<span class="story-carrier">[' + carrier + ']</span>' : '') + site.text]);
 }
 
 /* --------------------------- 新手指引 --------------------------- */
@@ -4824,13 +4822,13 @@ function syncMenuButtons() {
 
 const ENDINGS = {
   A: { kicker: 'ERASED · 被抹去的幸存者', title: '被抹去的幸存者', tone: 'normal',
-    text: '军方救援船靠岸了。你被注射了镇静剂，按在担架上。领队低声说：‘确认海燕704无人生还，证据销毁。’ 你活下来了，但当你醒来时，你失去了关于这座岛的所有记忆。' },
+    text: '你被捞上了军方的快艇。一个穿西装的人递给你一杯热可可。你太渴了，一口气喝光。三分钟后，你困得睁不开眼。电视上正播着新闻：‘搜救队已确认，海燕704航班无人生还。’' },
   B: { kicker: 'THE SCAR · 带血的真相', title: '带血的真相', tone: 'dark',
-    text: '民用救援船接走了你。你将黑匣子和日记交给了记者。一周后，军方实验的内幕震惊世界。但你死在了一个安静的清晨，警方判定为‘抑郁自杀’。那份真相，永远留下了一道疤。' },
+    text: '民用记者的船接走你。黑匣子曝光了。几十个家属在镜头前哭。三年后，你死在出租屋里。警察说是酗酒过度，没人再提那个岛。' },
   C: { kicker: 'THE WATCHER · 新的守望者', title: '新的守望者', tone: 'green',
-    text: '你亲手砸烂了电台。你穿上兽皮，涂上血环，走入丛林深处。十年后，你站在悬崖边，看着一架新的飞机坠入海面。你尖叫着，向残骸跑去。' },
+    text: '你砸了电台。不用看老板脸色，不用交房租。你抓起一把泥涂在脸上。远处又一架飞机掉进海里。你兴奋地挥着棍子，向海边跑去。' },
   D: { kicker: 'DEEP SEA · 深海之梦', title: '深海之梦', tone: 'dark',
-    text: '救援船根本没有来。你的身体已被海风冻僵。你微笑着冲向大海，以为那是登船的舷梯。半个月后，沙滩上冲上一只漂流瓶，里面是你写满荒谬幻想的日记。' }
+    text: '你听到了汽笛声。你看到穿白衣服的乘务员在向你招手。你微笑着，一步步走进水里。海水灌进肺里的时候，你终于觉得，不冷了。' }
 };
 const LORE_TOTAL = STORY_ORDER.reduce((n, k) => n + STORY_DB[k].lore.length, 0);
 

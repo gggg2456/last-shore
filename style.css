@@ -875,3 +875,6 @@ body.mode-mobile .vol-slider{width:58px}
 .notes-item.locked small{color:#415047}
 .notes-detail .notes-unknown{color:#4d5a52;letter-spacing:6px}
 .notes-detail .notes-hint{color:#77877c;font-size:10px;line-height:1.9}
+
+.notes-carrier{font-style:italic;font-size:10px;color:#6f7d73;letter-spacing:.5px;margin:-6px 0 12px}
+.story-carrier{display:block;font-style:italic;color:#7d8b80;margin-bottom:8px;font-size:12px}
