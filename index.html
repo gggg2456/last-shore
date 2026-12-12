@@ -131,20 +131,19 @@ window.addEventListener('unhandledrejection', function (e) {
     <div id="touchActions">
       <button class="touch-btn sprint" data-touch="sprint" aria-label="切换疾跑"><b>⇧</b><small>疾跑</small></button>
       <button class="touch-btn" data-touch="rest" aria-label="休息"><b>R</b><small>休息</small></button>
-      <button class="touch-btn" data-touch="craft" aria-label="制作"><b>C</b><small>制作</small></button>
-      <button class="touch-btn action" data-touch="interact" aria-label="互动"><b>E</b><small>互动</small></button>
       <button class="touch-btn" data-touch="book" aria-label="手册"><b>📖</b><small>手册</small></button>
+      <button class="touch-btn action" data-touch="interact" aria-label="互动"><b>E</b><small>互动</small></button>
     </div>
   </div>
 
   <div id="bottom">
     <div id="controls">
-      <span><kbd>WASD</kbd> 移动</span><span><kbd>E</kbd> 互动</span><span><kbd>C</kbd> 制作</span><span><kbd>R</kbd> 休息</span><span><kbd>Shift</kbd> 冲刺</span>
+      <span><kbd>WASD</kbd> 移动</span><span><kbd>E</kbd> 互动</span><span><kbd>Tab</kbd> 手册</span><span><kbd>R</kbd> 休息</span><span><kbd>Shift</kbd> 冲刺</span>
     </div>
     <div class="bottom-row">
       <div id="inventory" class="panel"></div>
       <div class="bottom-actions">
-        <button id="craftBtn" class="action-btn"><span>制作</span><kbd>C</kbd></button>
+        <button id="craftBtn" class="action-btn"><span>手册</span><kbd>Tab</kbd></button>
         <button id="restBtn" class="action-btn"><span>休息</span><kbd>R</kbd></button>
       </div>
     </div>
@@ -176,7 +175,7 @@ window.addEventListener('unhandledrejection', function (e) {
       <button type="button" id="startModeBtn" class="start-mode-btn" aria-label="切换界面布局">界面：自动</button>
       <button type="button" id="startGuideBtn" class="start-mode-btn" aria-label="查看新手指引">新手指引</button>
     </div>
-    <div class="start-keys"><span><kbd>WASD</kbd> 移动</span><span><kbd>E</kbd> 互动</span><span><kbd>C</kbd> 制作</span><span><kbd>R</kbd> 休息</span><span><kbd>Shift</kbd> 冲刺</span></div>
+    <div class="start-keys"><span><kbd>WASD</kbd> 移动</span><span><kbd>E</kbd> 互动</span><span><kbd>Tab</kbd> 手册</span><span><kbd>R</kbd> 休息</span><span><kbd>Shift</kbd> 冲刺</span></div>
     <div class="touch-hint mobile-only">左侧摇杆移动 · 右侧按钮互动 / 制作 / 休息 · 疾跑可切换<br>顶部“自动 / 手机 / 桌面”切换布局 · 横竖屏均可游玩</div>
   </div>
   <div class="start-side">
@@ -219,12 +218,12 @@ window.addEventListener('unhandledrejection', function (e) {
         <p class="modal-desc"><b>工具与磨损</b>　石斧提高伐木收益，长矛捕鱼防身，水囊可带走生水。HUD 显示耐久，数字变红闪烁就快坏了，得重做。火把用来照亮沉船湾货舱。</p>
         <p class="modal-desc"><b>岛屿危险</b>　雾林浓雾、野猪冲锋（贴脸后有冷却窗口）；环礁蛇咬中毒（5 秒掉血）；沉船湾没火把超过 10 秒会窒息（不会死，但会掉到 1 血）；火山岛每 15 秒落石，红圈 2 秒后砸下，快跑；信号岛上岛即风暴。</p>
         <p class="modal-desc"><b>存档与结算</b>　每 30 秒、切岛、建成烽火台自动存档；主菜单有【继续游戏】续档、【新游戏】清档。守住烽火 180 秒即可通关。</p>
-        <p class="modal-desc"><b>桌面按键</b>　<kbd>WASD</kbd> 移动 · <kbd>Shift</kbd> 冲刺 · <kbd>E</kbd> 互动 / 攻击 · <kbd>Tab</kbd> 手册 · <kbd>C</kbd> 制作 · <kbd>M</kbd> 地图 · <kbd>R</kbd> 休息 · <kbd>Esc</kbd> 关闭</p>
+        <p class="modal-desc"><b>桌面按键</b>　<kbd>WASD</kbd> 移动 · <kbd>Shift</kbd> 冲刺 · <kbd>E</kbd> 互动 / 攻击 · <kbd>Tab</kbd> 手册 · <kbd>M</kbd> 地图 · <kbd>R</kbd> 休息 · <kbd>Esc</kbd> 关闭</p>
         <p class="modal-desc"><b>手机操作</b>　左下摇杆移动，右下按钮：互动、制作、休息、疾跑、手册。</p>
         <div class="modal-foot"><button id="guideFromHelp" class="start-mode-btn">查看新手指引</button> <button id="helpOk" class="primary-btn small">继续求生</button></div>
       </section>
     </div>
-    <div class="modal-foot">按 <kbd>Tab</kbd> 打开/关闭 · <kbd>C</kbd> 制作 · <kbd>M</kbd> 地图 · <kbd>Esc</kbd> 关闭 · 打开时游戏暂停</div>
+    <div class="modal-foot">按 <kbd>Tab</kbd> 打开手册 · <kbd>M</kbd> 地图 · <kbd>Esc</kbd> 关闭 · 打开时游戏暂停</div>
   </div>
 </div>
 

@@ -1191,9 +1191,9 @@ function setupTouchControls() {
         touchSprint = !touchSprint;
         btn.classList.toggle('active', touchSprint);
       }
-      else if (state.phase === 'playing') {
-        if (action === 'craft') openCraft();
-        else if (action === 'rest') { toggleRest(); btn.classList.toggle('active', state.resting); }
+      else if (state.phase === 'playing' && action === 'rest') {
+        toggleRest();
+        btn.classList.toggle('active', state.resting);
       }
       if (window.navigator && typeof navigator.vibrate === 'function') {
         try { navigator.vibrate(8); } catch (err) { /* 忽略 */ }
@@ -2238,7 +2238,7 @@ const GUIDE_STEPS = [
   {
     icon: '🪓',
     heading: '做一把石斧，再做长矛',
-    text: '按 C 或点“制作”打开制作面板。先做石斧提高伐木收益，再做长矛捕鱼和防身。制作时游戏时间会暂停。',
+    text: '按 Tab 打开生存手册，切到【制作】页。先做石斧提高伐木收益，再做长矛捕鱼和防身。打开手册时游戏时间暂停。',
     tips: [
       '石斧：木材 + 石块 + 纤维。',
       '长矛：木材 + 石块 + 纤维。',
@@ -2532,28 +2532,6 @@ function repairRaft() {
   log('木筏修好了', 'good');
   floatText(p.x, p.y - 32, '可以出海了', '#9ad7d9');
   refreshQuests();
-}
-
-function openMap() {
-  if (state.phase !== 'playing' || uiModal) return;
-  if (beacon) {
-    log('烽火在烧，别走', 'warn');
-    return;
-  }
-  if (!state.story.raftFixed) {
-    log('木筏还坏着', 'warn');
-    return;
-  }
-  resetTouchInput();
-  $('quest').classList.remove('mobile-open');
-  uiModal = 'map';
-  renderMap();
-  $('mapModal').classList.remove('hidden');
-}
-
-function closeMap() {
-  uiModal = null;
-  $('mapModal').classList.add('hidden');
 }
 
 function renderMap() {
@@ -4873,8 +4851,8 @@ function startGame() {
   log('你醒了', 'warn');
   log('先搜残骸', 'warn');
   setTimeout(() => {
-    if (activeInterfaceMode() === 'mobile') log('C 制作');
-    else log('C 制作');
+    if (activeInterfaceMode() === 'mobile') log('Tab 手册');
+    else log('Tab 手册');
   }, 1400);
   refreshQuests();
   updateHUD();
@@ -4954,7 +4932,7 @@ const unlockAudio = () => { Sfx.init(); Sfx.resume(); };
 window.addEventListener('pointerdown', unlockAudio, { passive: true });
 window.addEventListener('keydown', unlockAudio);
 $('restartBtn').addEventListener('click', () => location.reload());
-$('craftBtn').addEventListener('click', openCraft);
+$('craftBtn').addEventListener('click', () => openBook('notes'));
 $('restBtn').addEventListener('click', toggleRest);
 $('closeBook').addEventListener('click', closeBook);
 document.querySelectorAll('.book-tab').forEach(b => b.addEventListener('click', () => switchBookTab(b.dataset.tab)));
