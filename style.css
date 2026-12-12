@@ -827,3 +827,51 @@ body.mode-mobile .end-stats { gap: 16px; }
 
 .vol-slider{width:74px;height:14px;margin:0 2px;accent-color:#e4a353;cursor:pointer;background:transparent}
 body.mode-mobile .vol-slider{width:58px}
+
+/* ---------- 生存手册 ---------- */
+.book-box{width:min(980px,calc(100vw - 40px));height:min(88vh,780px);display:flex;flex-direction:column;padding:20px 22px 12px}
+.book-tabs{display:flex;gap:6px;margin:14px 0 12px;flex-wrap:wrap}
+.book-tab{padding:8px 14px;border:1px solid var(--line);background:rgba(255,255,255,.02);color:#a9b6aa;font-size:10px;letter-spacing:1.5px;border-radius:2px;cursor:pointer}
+.book-tab.active{border-color:var(--amber);color:#f3ddb0;background:rgba(228,163,83,.1)}
+.book-body{flex:1;min-height:0;overflow:auto;border-top:1px solid var(--line);padding-top:14px}
+.book-panel{height:100%}
+.craft-cat h4{font:400 13px "Microsoft YaHei",sans-serif;color:#d9c9a2;letter-spacing:3px;margin:6px 0 8px}
+.craft-row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
+.notes-wrap{display:grid;grid-template-columns:250px 1fr;gap:16px;height:100%;min-height:340px}
+.notes-list{overflow:auto;border-right:1px solid var(--line);padding-right:10px;max-height:100%}
+.notes-group{margin-bottom:12px}
+.notes-group h4{font:400 11px "Microsoft YaHei",sans-serif;color:var(--amber);letter-spacing:2px;margin:8px 0 6px}
+.notes-item{display:flex;justify-content:space-between;align-items:center;width:100%;padding:7px 8px;margin-bottom:4px;border:1px solid transparent;background:rgba(255,255,255,.02);color:#c9d2c4;font-size:10px;text-align:left;cursor:pointer}
+.notes-item:hover{border-color:rgba(228,163,83,.35);background:rgba(228,163,83,.05)}
+.notes-item small{color:#78877c;font-size:8px;letter-spacing:1px}
+.notes-item.locked{opacity:.42;cursor:default}
+.notes-detail{overflow:auto;padding-right:8px}
+.notes-detail .notes-kicker{font:500 9px Georgia,serif;letter-spacing:3px;color:var(--amber);margin-bottom:8px}
+.notes-detail h4{font:400 22px/1.3 "STSong","SimSun",serif;letter-spacing:3px;color:#f0e2bd;margin:0 0 14px}
+.notes-detail p{font-size:11px;line-height:2;color:#a9b7a6;letter-spacing:.5px;margin:0}
+.notes-empty{color:#7d8b80;font-size:11px;line-height:1.9}
+@media (max-width:720px){.notes-wrap{grid-template-columns:1fr}.notes-list{max-height:38vh;border-right:none;border-bottom:1px solid var(--line);padding-bottom:10px}.craft-row{grid-template-columns:1fr 1fr}}
+
+/* ---------- 结局抉择 ---------- */
+.ending-choices{display:flex;flex-direction:column;gap:9px;margin:16px 0}
+.ending-choice{display:flex;flex-direction:column;gap:4px;text-align:left;padding:13px 15px;border:1px solid var(--line2);background:rgba(255,255,255,.025);color:#d8d2bd;cursor:pointer;border-radius:2px;transition:.18s}
+.ending-choice:hover:not(:disabled){border-color:var(--amber);background:rgba(228,163,83,.07)}
+.ending-choice b{font-size:12px;letter-spacing:1.5px;color:#f0e2bd;font-weight:400}
+.ending-choice small{font-size:9px;color:#84948a;letter-spacing:.8px}
+.ending-choice:disabled{opacity:.45;cursor:not-allowed}
+.ending-choice:disabled b{color:#a08f78}
+.end-record{margin:-6px 0 16px;font-size:9px;letter-spacing:1px;color:#8b9a8e;text-align:center}
+.end-record b{color:#e4c07a;font-weight:700}
+#endModal.ending-green .modal-box{border-color:rgba(110,170,110,.5);box-shadow:0 24px 90px rgba(20,70,30,.4)}
+#endModal.ending-green h3{color:#c9e6bd}
+
+.notes-group h4{display:flex;justify-content:space-between;align-items:center}
+.notes-group h4 em{font-style:normal;font-size:9px;color:#6f8278;letter-spacing:1px}
+.notes-item{align-items:center;gap:8px}
+.notes-item .notes-dot{width:14px;text-align:center;color:#e4a353;font-size:10px}
+.notes-item .notes-dot.silhouette{color:#3d4a43;text-shadow:0 0 6px rgba(0,0,0,.7)}
+.notes-item.locked{opacity:1;background:rgba(255,255,255,.012);border-color:rgba(255,255,255,.03);cursor:pointer}
+.notes-item.locked .notes-label{color:#5a6a61;letter-spacing:2px}
+.notes-item.locked small{color:#415047}
+.notes-detail .notes-unknown{color:#4d5a52;letter-spacing:6px}
+.notes-detail .notes-hint{color:#77877c;font-size:10px;line-height:1.9}

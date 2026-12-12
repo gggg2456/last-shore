@@ -133,6 +133,7 @@ window.addEventListener('unhandledrejection', function (e) {
       <button class="touch-btn" data-touch="rest" aria-label="休息"><b>R</b><small>休息</small></button>
       <button class="touch-btn" data-touch="craft" aria-label="制作"><b>C</b><small>制作</small></button>
       <button class="touch-btn action" data-touch="interact" aria-label="互动"><b>E</b><small>互动</small></button>
+      <button class="touch-btn" data-touch="book" aria-label="手册"><b>📖</b><small>手册</small></button>
     </div>
   </div>
 
@@ -185,29 +186,45 @@ window.addEventListener('unhandledrejection', function (e) {
   </div>
 </div>
 
-<div id="craftModal" class="overlay modal hidden">
-  <div class="modal-box">
+<div id="survivalBookModal" class="overlay modal hidden">
+  <div class="modal-box book-box">
     <div class="modal-head">
-      <div><span class="kicker">CRAFT & BUILD</span><h3>制作与建造</h3></div>
-      <button id="closeCraft" class="icon-btn">✕</button>
+      <div><span class="kicker">SURVIVAL BOOK · 生存手册</span><h3>荒岛手记</h3></div>
+      <button id="closeBook" class="icon-btn" aria-label="关闭手册">✕</button>
     </div>
-    <p class="modal-desc">所有制作都会消耗背包里的材料。工具只需制作一次；篝火和庇护所可以建造多个。</p>
-    <div id="craftGrid"></div>
-    <div class="modal-foot">按 <kbd>C</kbd> 或 <kbd>Esc</kbd> 关闭 · 制作时时间暂停</div>
-  </div>
-</div>
-
-<div id="helpModal" class="overlay modal hidden">
-  <div class="modal-box help-box">
-    <div class="modal-head"><div><span class="kicker">FIELD MANUAL</span><h3>荒岛手册</h3></div><button id="closeHelp" class="icon-btn">✕</button></div>
-    <p class="modal-desc"><b>活下来</b>　饥饿、口渴、体温归零会持续掉血；夜晚靠近燃烧的篝火取暖。按 R 原地休息，但时间不会停。</p>
-    <p class="modal-desc"><b>水与食物</b>　池塘生水可能致病，椰子安全；生鱼要用长矛捕，在火边点击可烤熟。草药解毒、止血、回血。</p>
-    <p class="modal-desc"><b>工具与磨损</b>　石斧提高伐木收益，长矛捕鱼防身，水囊可带走生水。HUD 显示耐久，数字变红闪烁就快坏了，得重做。火把用来照亮沉船湾货舱。</p>
-    <p class="modal-desc"><b>岛屿危险</b>　雾林浓雾、野猪冲锋（贴脸后有冷却窗口）；环礁蛇咬中毒（5 秒掉血）；沉船湾没火把超过 10 秒会窒息（不会死，但会掉到 1 血）；火山岛每 15 秒落石，红圈 2 秒后砸下，快跑；信号岛上岛即风暴。</p>
-    <p class="modal-desc"><b>存档与结算</b>　每 30 秒、切岛、建成烽火台自动存档；主菜单有【继续游戏】续档、【新游戏】清档。守住烽火 180 秒即可通关。</p>
-    <p class="modal-desc"><b>桌面按键</b>　<kbd>WASD</kbd> 移动 · <kbd>Shift</kbd> 冲刺 · <kbd>E</kbd> 互动 / 攻击 · <kbd>C</kbd> 制作 · <kbd>R</kbd> 休息 · <kbd>Esc</kbd> 关闭面板 · <kbd>Enter</kbd> 开始 / 继续</p>
-    <p class="modal-desc"><b>手机操作</b>　左下摇杆移动，右下按钮：互动、制作、休息、疾跑；顶部“目标”查看任务。</p>
-    <div class="modal-foot"><button id="guideFromHelp" class="start-mode-btn">查看新手指引</button> <button id="helpOk" class="primary-btn small">继续求生</button></div>
+    <div class="book-tabs">
+      <button class="book-tab" data-tab="craft">🛠️ 制作</button>
+      <button class="book-tab" data-tab="notes">📖 手记</button>
+      <button class="book-tab" data-tab="map">🗺️ 地图</button>
+      <button class="book-tab" data-tab="help">❓ 说明</button>
+    </div>
+    <div class="book-body">
+      <section id="bookPanelCraft" class="book-panel">
+        <p class="modal-desc">所有制作都会消耗背包里的材料。工具只需制作一次；篝火和庇护所可以建造多个。</p>
+        <div id="craftGrid"></div>
+      </section>
+      <section id="bookPanelNotes" class="book-panel">
+        <div class="notes-wrap">
+          <div id="notesList" class="notes-list"></div>
+          <div id="notesDetail" class="notes-detail"></div>
+        </div>
+      </section>
+      <section id="bookPanelMap" class="book-panel">
+        <p class="modal-desc">木筏只能沿着已知航线行驶。每座岛都有不同的资源和危险；离岛后，岛上的营地会留在原地。</p>
+        <div id="mapGrid"></div>
+      </section>
+      <section id="bookPanelHelp" class="book-panel">
+        <p class="modal-desc"><b>活下来</b>　饥饿、口渴、体温归零会持续掉血；夜晚靠近燃烧的篝火取暖。按 R 原地休息，但时间不会停。</p>
+        <p class="modal-desc"><b>水与食物</b>　池塘生水可能致病，椰子安全；生鱼要用长矛捕，在火边点击可烤熟。草药解毒、止血、回血。</p>
+        <p class="modal-desc"><b>工具与磨损</b>　石斧提高伐木收益，长矛捕鱼防身，水囊可带走生水。HUD 显示耐久，数字变红闪烁就快坏了，得重做。火把用来照亮沉船湾货舱。</p>
+        <p class="modal-desc"><b>岛屿危险</b>　雾林浓雾、野猪冲锋（贴脸后有冷却窗口）；环礁蛇咬中毒（5 秒掉血）；沉船湾没火把超过 10 秒会窒息（不会死，但会掉到 1 血）；火山岛每 15 秒落石，红圈 2 秒后砸下，快跑；信号岛上岛即风暴。</p>
+        <p class="modal-desc"><b>存档与结算</b>　每 30 秒、切岛、建成烽火台自动存档；主菜单有【继续游戏】续档、【新游戏】清档。守住烽火 180 秒即可通关。</p>
+        <p class="modal-desc"><b>桌面按键</b>　<kbd>WASD</kbd> 移动 · <kbd>Shift</kbd> 冲刺 · <kbd>E</kbd> 互动 / 攻击 · <kbd>Tab</kbd> 手册 · <kbd>C</kbd> 制作 · <kbd>M</kbd> 地图 · <kbd>R</kbd> 休息 · <kbd>Esc</kbd> 关闭</p>
+        <p class="modal-desc"><b>手机操作</b>　左下摇杆移动，右下按钮：互动、制作、休息、疾跑、手册。</p>
+        <div class="modal-foot"><button id="guideFromHelp" class="start-mode-btn">查看新手指引</button> <button id="helpOk" class="primary-btn small">继续求生</button></div>
+      </section>
+    </div>
+    <div class="modal-foot">按 <kbd>Tab</kbd> 打开/关闭 · <kbd>C</kbd> 制作 · <kbd>M</kbd> 地图 · <kbd>Esc</kbd> 关闭 · 打开时游戏暂停</div>
   </div>
 </div>
 
@@ -251,18 +268,6 @@ window.addEventListener('unhandledrejection', function (e) {
   </div>
 </div>
 
-<div id="mapModal" class="overlay modal hidden">
-  <div class="modal-box map-box">
-    <div class="modal-head">
-      <div><span class="kicker">SEA CHART · 航海图</span><h3>选择岛屿</h3></div>
-      <button id="closeMap" class="icon-btn" aria-label="关闭航海图">✕</button>
-    </div>
-    <p class="modal-desc">木筏只能沿着已知航线行驶。每座岛都有不同的资源和危险；离岛后，岛上的营地会留在原地。</p>
-    <div id="mapGrid"></div>
-    <div class="modal-foot">靠近木筏按 <kbd>E</kbd> 打开航海图 · 航行会消耗时间与体力</div>
-  </div>
-</div>
-
 <div id="end" class="overlay hidden">
   <div class="end-box">
     <span class="kicker" id="endKicker">THE END</span>
@@ -273,6 +278,19 @@ window.addEventListener('unhandledrejection', function (e) {
   </div>
 </div>
 
+<div id="endingChoiceModal" class="overlay modal hidden">
+  <div class="modal-box story-box">
+    <div class="modal-head"><div><span class="kicker">EMERGENCY · 紧急抉择</span><h3>发送什么信号？</h3></div></div>
+    <p class="modal-desc">信封上有两个被烧毁的邮戳。你必须决定，这束信号写给谁。</p>
+    <div class="ending-choices">
+      <button class="ending-choice" data-ending="A"><b>A · 发送官方求救信号</b><small>海岸警卫队（公开）· 必定可点</small></button>
+      <button id="choiceB" class="ending-choice" data-ending="B"><b>B · 将真相公之于众</b><small id="choiceBNote">证据不足</small></button>
+      <button id="choiceC" class="ending-choice" data-ending="C"><b>C · 拆毁通讯设备，留在岛上</b><small id="choiceCNote">档案不全</small></button>
+    </div>
+    <div class="modal-foot">选择后不可更改</div>
+  </div>
+</div>
+
 <div id="endModal" class="overlay modal hidden">
   <div class="modal-box story-box end-modal-box">
     <div class="modal-head">
@@ -280,6 +298,7 @@ window.addEventListener('unhandledrejection', function (e) {
     </div>
     <p id="endModalText" class="end-copy"></p>
     <div id="endModalStats" class="end-stats"></div>
+    <div id="endModalRecord" class="end-record"></div>
     <div class="end-modal-actions">
       <button id="endMenuBtn" class="primary-btn">返回主菜单</button>
     </div>

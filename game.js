@@ -74,6 +74,7 @@ let rocks = [];
 let particles = [];
 let walls = [];
 let traps = [];
+let loreSites = [];
 let seed = 20261103;
 let tNow = 0;
 let lastTime = performance.now();
@@ -413,6 +414,8 @@ const state = {
   toolDur: { axe: 0, spear: 0, waterskin: 0 },
   toolMaxDur: { axe: 100, spear: 120, waterskin: 80 },
   crafted: { axe: false, spear: false, waterskin: false },
+  lore: {},
+  storyNodes: {},
   story: { blackbox: false, coil: false, battery: false, fuel: false, spark: false, camp: false, cave: false, radio: false, raftFixed: false, spareBox: false },
   achievements: {},
   currentIsland: 0,
@@ -435,6 +438,7 @@ const state = {
   hellMode: false,
   hellSpawnT: 0,
   sailEmergency: false,
+  endingChoice: null,
   resting: false,
   hillFound: false,
   hurt: 0,
@@ -454,6 +458,77 @@ const state = {
   warnings: {},
   rescued: false
 };
+
+
+const STORY_DB = {
+  wreck: {
+    name: '坠机岛', main: [
+      { id: 'wreck_cockpit', title: '机长的最后录音', text: '录音机发出沙沙的杂音。机长说：‘这里是海燕704……我们偏离了航线。军方让我们运送的货舱铁皮箱，里面根本不是气象站补给。1987年坠毁的货轮里有他们不想让我们看的东西……’ 录音在此中断。' },
+      { id: 'wreck_cargo', title: '军用物资', text: '你用石头砸开了生锈的铁箱。里面没有救援物资，只有一把【黑匣子钥匙】，以及一份印着机密印章的海图。原来这根本不是一架普通的客机。' }
+    ],
+    lore: [
+      { id: 'wreck_diary', title: '乘客的日记', text: '‘如果你们看到这页纸，说明我已经死了。我听见货舱里有东西在撞铁皮。它们不像是人。’' },
+      { id: 'wreck_graffiti', title: '货舱涂鸦', text: '用血画的警告符号：‘不要靠近高地，不要让它们听见。’' }
+    ]
+  },
+  mist: {
+    name: '雾林岛', main: [
+      { id: 'mist_camp', title: '1987年的守岛人', text: '帐篷里只剩下一台报废的旧电台和半张手绘图纸。图纸上画着岛北面的高地和一组奇怪的频率。日志上写着：‘林子里的东西在变异。我们必须把线圈带走藏起来。’' },
+      { id: 'mist_altar', title: '野人的祭坛', text: '几根藤蔓缠绕着石柱，【铜线圈】被死死绑在顶端。周围散落着野兽的白骨。你割断藤蔓拿到线圈，听见林子里传来一声震耳欲聋的尖叫。' }
+    ],
+    lore: [
+      { id: 'mist_letter', title: '守岛人最后的信', text: '‘军方切断了补给。他们打算封岛。我不想变成那些怪物。’' },
+      { id: 'mist_scratches', title: '藤蔓下的抓痕', text: '岩石上有五道深深的指甲抓痕。抓痕的高度，比正常人高出一倍。' }
+    ]
+  },
+  reef: {
+    name: '环礁岛', main: [
+      { id: 'reef_shallow', title: '幸存者的避难所', text: '退潮后，礁石间露出一具穿着潜水服的骸骨。你从防水袋里找到了一份海图，上面标注了一个巨大的海蚀洞坐标。‘电池在洞里。海水会吃掉一切。’' },
+      { id: 'reef_cave', title: '封存五年的记录', text: '你搬开沉重的【蓄电池】，发现下面压着一本黑色封皮的记录本。‘1987年10月。实验体脱逃。它们能在黑暗中视物。我们唤醒了岛。’' }
+    ],
+    lore: [
+      { id: 'reef_mural', title: '洞窟壁画', text: '古老的岩画上，画着一群人抬着一个发光的箱子。第二幅画里，那群人身上长出了野兽的毛发。第三幅画……画着你，举着火把站在中间。' },
+      { id: 'reef_note', title: '避难者的绝笔', text: '‘它们不敲门。它们只是站在洞口，等火熄灭。’' }
+    ]
+  },
+  cove: {
+    name: '沉船湾', main: [
+      { id: 'cove_bridge', title: '生锈的钥匙', text: '你在倾斜的舵轮下方找到了船长室的钥匙。墙上用血写着：‘船底有毒，别下去。’ 但柴油的味道从下面的缝隙里飘了上来。' },
+      { id: 'cove_hold', title: '1987年的货单', text: '你用钥匙打开了底层货舱门。在舀出【柴油】的同时，你看到了舱壁上的货运清单：‘代号：海燕。数量：30个培养舱。目的地：北纬13度禁航区。’' }
+    ],
+    lore: [
+      { id: 'cove_curse', title: '水手的诅咒', text: '‘我们运的不是货，是魔鬼。它们在夜里发出像婴儿一样的哭声。’' },
+      { id: 'cove_dents', title: '船舱深处的抓痕', text: '底舱的钢板上全是从内侧敲击的凹痕。它们被关在这里，活活饿死了。' }
+    ]
+  },
+  ash: {
+    name: '火山岛', main: [
+      { id: 'ash_station', title: '气象员的绝望', text: '观测站的钢铁骨架下压着一具焦黑的尸体。遗书上写着：‘火山要醒了。军方启动了焦土计划。点火模块在熔岩隧道里，拿上它，快跑。’' },
+      { id: 'ash_tunnel', title: '核心点火模块', text: '你顶着令人窒息的热浪，在隧道深处找到了泛着金属光泽的【点火模块】。岩壁上写着一行字：‘把信号发出去，哪怕引来的是恶魔。’' }
+    ],
+    lore: [
+      { id: 'ash_log', title: '焦黑的实验日志', text: '‘第45天。变异体开始畏惧火焰。它们的细胞结构不支持高温。’' },
+      { id: 'ash_letter', title: '一封没寄出的家书', text: '‘亲爱的，如果我没回去，别找我。这座岛吃掉了太多人。’' }
+    ]
+  },
+  signal: {
+    name: '信号岛', main: [
+      { id: 'signal_letter', title: '选择你的结局', text: '气象塔的残骸里，风化的白骨握着一封信。信封上有两个被烧毁的邮戳：‘海岸警卫队（公开）’与‘海军第七舰队（机密）’。你该怎么发送信号？' },
+      { id: 'signal_tower', title: '最后的信号', text: '组装完毕。你按下了开关。灯塔亮起，远处的海平线上，一个巨大的黑影正在缓缓靠近。' }
+    ],
+    lore: []
+  }
+};
+const STORY_ORDER = ['wreck', 'mist', 'reef', 'cove', 'ash', 'signal'];
+
+const LORE_INDEX = (() => {
+  const map = {};
+  STORY_ORDER.forEach(k => {
+    STORY_DB[k].main.forEach(e => { map[e.id] = e; });
+    STORY_DB[k].lore.forEach(e => { map[e.id] = e; });
+  });
+  return map;
+})();
 
 const ITEMS = {
   wood:      { name: '木材', icon: '🪵', desc: '基础材料。' },
@@ -544,6 +619,7 @@ function generateWorld(islandIndex = 0) {
   enemies = [];
   walls = [];
   traps = [];
+  loreSites = [];
   rocks = [];
   state.rockTimer = 15;
   wreck = null;
@@ -787,6 +863,21 @@ function generateWorld(islandIndex = 0) {
   } else {
     dock = { x: spawn.x + 42, y: spawn.y };
   }
+
+  // 暗线档案：每座岛 2 份，散落在可走地块
+  const loreDefs = (STORY_DB[profile.key] || { lore: [] }).lore || [];
+  loreDefs.forEach(entry => {
+    for (let tries = 0; tries < 80; tries++) {
+      const t = reachable[Math.floor(rand() * reachable.length)];
+      if (!t) continue;
+      const px = (t.x + 0.5) * TILE, py = (t.y + 0.5) * TILE;
+      if (map[t.y][t.x].solid) continue;
+      if (dist(px, py, spawn.x, spawn.y) < 140) continue;
+      if (loreSites.some(l => dist(l.x, l.y, px, py) < 90)) continue;
+      loreSites.push({ id: entry.id, title: entry.title, text: entry.text, x: px, y: py, got: !!state.lore[entry.id] });
+      break;
+    }
+  });
 
   spawnEnemies(spawn);
 
@@ -1057,8 +1148,10 @@ function setupTouchControls() {
     joy.classList.remove('active');
   };
 
+  const canTouch = () => !uiModal && (state.phase === 'playing' || state.phase === 'sailing');
+
   joy.addEventListener('pointerdown', e => {
-    if (state.phase !== 'playing' || uiModal) return;
+    if (!canTouch()) return;
     e.preventDefault();
     joyPointerId = e.pointerId;
     joy.classList.add('active');
@@ -1085,19 +1178,22 @@ function setupTouchControls() {
 
   document.querySelectorAll('[data-touch]').forEach(btn => {
     btn.addEventListener('pointerdown', e => {
-      if (state.phase !== 'playing' || uiModal) return;
+      if (!canTouch()) return;
       e.preventDefault();
       e.stopPropagation();
       const action = btn.dataset.touch;
-      if (action === 'interact') {
+      if (action === 'book') { openBook('notes'); }
+      else if (action === 'interact') {
         if (state.phase === 'sailing') sailPokeShark();
         else interact();
       }
-      else if (action === 'craft') openCraft();
-      else if (action === 'rest') { toggleRest(); btn.classList.toggle('active', state.resting); }
       else if (action === 'sprint') {
         touchSprint = !touchSprint;
         btn.classList.toggle('active', touchSprint);
+      }
+      else if (state.phase === 'playing') {
+        if (action === 'craft') openCraft();
+        else if (action === 'rest') { toggleRest(); btn.classList.toggle('active', state.resting); }
       }
       if (window.navigator && typeof navigator.vibrate === 'function') {
         try { navigator.vibrate(8); } catch (err) { /* 忽略 */ }
@@ -1709,6 +1805,8 @@ function getContext() {
       label: (state.tools.spear ? '用长矛攻击 ' : '用木棍攻击 ') + enemy.name + (state.tools.spear ? '' : '（危险）')
     };
   }
+  const loreNear = nearestLore(62);
+  if (loreNear) return { type: 'lore', site: loreNear, label: '阅读档案 · ' + loreNear.title };
   const site = nearestStorySite();
   if (site) {
     return { type: 'story', site, label: (site.found ? '重读线索 · ' : '调查 · ') + site.name };
@@ -1750,6 +1848,7 @@ function interact() {
   const c = getContext();
   if (!c) return;
   if (c.type === 'enemy') attackEnemy(c.enemy);
+  else if (c.type === 'lore') collectLore(c.site);
   else if (c.type === 'story') inspectStorySite(c.site);
   else if (c.type === 'wreck') lootWreck();
   else if (c.type === 'raft') repairRaft();
@@ -1819,6 +1918,8 @@ function lootWreck() {
   addItem('blackbox', 1);
   Sfx.playItem();
   state.story.blackbox = true;
+  state.storyNodes.wreck_cockpit = true;
+  state.storyNodes.wreck_cargo = true;
   state.stats.health = clamp(state.stats.health + 6, 0, 100);
   log('拿到帆布和黑匣子', 'good');
   refreshQuests();
@@ -1987,28 +2088,127 @@ function useItem(id) {
 
 /* --------------------------- 制作与建造 --------------------------- */
 
-function openCraft() {
-  if (state.phase !== 'playing') return;
-  resetTouchInput();
-  $('quest').classList.remove('mobile-open');
-  uiModal = 'craft';
-  $('craftModal').classList.remove('hidden');
-  renderCraft();
-}
-function closeCraft() {
-  uiModal = null;
-  $('craftModal').classList.add('hidden');
-}
-function openHelp() {
+const BOOK_TABS = ['craft', 'notes', 'map', 'help'];
+let bookTab = 'notes';
+let bookSelected = null;
+
+function openBook(tab) {
   if (state.phase !== 'playing' && state.phase !== 'menu') return;
   resetTouchInput();
   $('quest').classList.remove('mobile-open');
-  uiModal = 'help';
-  $('helpModal').classList.remove('hidden');
+  uiModal = 'book';
+  bookTab = BOOK_TABS.includes(tab) ? tab : 'notes';
+  $('survivalBookModal').classList.remove('hidden');
+  const tui = $('touchUI');
+  if (tui) tui.style.display = 'none';
+  switchBookTab(bookTab);
 }
-function closeHelp() {
+
+function switchBookTab(tab) {
+  if (!BOOK_TABS.includes(tab)) return;
+  bookTab = tab;
+  document.querySelectorAll('.book-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  BOOK_TABS.forEach(t => {
+    const panel = $('bookPanel' + t.charAt(0).toUpperCase() + t.slice(1));
+    if (panel) panel.classList.toggle('hidden', t !== tab);
+  });
+  if (tab === 'craft') renderCraft();
+  else if (tab === 'map') renderMap();
+  else if (tab === 'notes') renderNotes();
+}
+
+function closeBook() {
   uiModal = null;
-  $('helpModal').classList.add('hidden');
+  $('survivalBookModal').classList.add('hidden');
+  const tui = $('touchUI');
+  if (tui) tui.style.display = '';
+}
+
+function openCraft() { openBook('craft'); }
+function openHelp() { openBook('help'); }
+function openMap() { openBook('map'); }
+function closeCraft() { closeBook(); }
+function closeHelp() { closeBook(); }
+function closeMap() { closeBook(); }
+
+function loreCollected(id) { return !!(state.lore && state.lore[id]) || !!(state.storyNodes && state.storyNodes[id]); }
+
+function renderNotes() {
+  const list = $('notesList');
+  if (!list) return;
+  let html = '';
+  STORY_ORDER.forEach(key => {
+    const isl = STORY_DB[key];
+    const rows = [];
+    isl.main.forEach(e => rows.push({ e, kind: '主线' }));
+    isl.lore.forEach(e => rows.push({ e, kind: '档案' }));
+    const gotCount = rows.filter(r => loreCollected(r.e.id)).length;
+    html += '<div class="notes-group"><h4>' + isl.name + '<em>' + gotCount + '/' + rows.length + '</em></h4>';
+    rows.forEach(({ e, kind }) => {
+      const got = loreCollected(e.id);
+      html += '<button class="notes-item' + (got ? '' : ' locked') + '" data-lore="' + e.id + '" aria-disabled="' + (got ? 'false' : 'true') + '">'
+        + '<span class="notes-dot' + (got ? '' : ' silhouette') + '">' + (got ? '◆' : '?') + '</span>'
+        + '<span class="notes-label">' + (got ? e.title : '？？？') + '</span><small>' + kind + '</small></button>';
+    });
+    html += '</div>';
+  });
+  list.innerHTML = html;
+  if (!bookSelected || !loreCollected(bookSelected)) {
+    let first = null;
+    STORY_ORDER.some(k => {
+      const all = STORY_DB[k].main.concat(STORY_DB[k].lore);
+      const got = all.find(e => loreCollected(e.id));
+      if (got) { first = got; return true; }
+      return false;
+    });
+    bookSelected = first ? first.id : null;
+  }
+  renderNoteDetail();
+  list.querySelectorAll('[data-lore]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      bookSelected = btn.dataset.lore;
+      renderNoteDetail();
+    });
+  });
+}
+
+function renderNoteDetail() {
+  const box = $('notesDetail');
+  if (!box) return;
+  const e = bookSelected ? LORE_INDEX[bookSelected] : null;
+  if (!e) {
+    box.innerHTML = '<div class="notes-empty">还没有收集到任何档案。<br>在岛上留意发光的纸页与残留物。</div>';
+    return;
+  }
+  const key = STORY_ORDER.find(k => STORY_DB[k].main.some(x => x.id === e.id) || STORY_DB[k].lore.some(x => x.id === e.id));
+  const islName = STORY_DB[key] ? STORY_DB[key].name : '档案';
+  if (!loreCollected(e.id)) {
+    box.innerHTML = '<div class="notes-kicker">' + islName + ' · 未发现</div>'
+      + '<h4 class="notes-unknown">？？？</h4>'
+      + '<p class="notes-hint">这份记录还没有被找到。继续在' + islName + '搜索发光的纸页与残留物。</p>';
+    return;
+  }
+  box.innerHTML = '<div class="notes-kicker">' + islName + '</div>'
+    + '<h4>' + e.title + '</h4><p>' + e.text + '</p>';
+}
+
+function nearestLore(maxDist = 60) {
+  let best = null, bd = maxDist;
+  for (const l of loreSites) {
+    if (l.got) continue;
+    const d = dist(state.player.x, state.player.y, l.x, l.y);
+    if (d < bd) { bd = d; best = l; }
+  }
+  return best;
+}
+
+function collectLore(site) {
+  if (!site || site.got) return;
+  site.got = true;
+  state.lore[site.id] = true;
+  Sfx.playItem();
+  log('档案+1', 'good');
+  showStory('ARCHIVE · 档案', site.title, [site.text]);
 }
 
 /* --------------------------- 新手指引 --------------------------- */
@@ -2208,6 +2408,8 @@ function inspectStorySite(site) {
     if (first) {
       state.story.coil = true;
       state.story.camp = true;
+      state.storyNodes.mist_camp = true;
+      state.storyNodes.mist_altar = true;
       site.found = true;
       addItem('coil', 1);
       Sfx.playItem();
@@ -2230,6 +2432,8 @@ function inspectStorySite(site) {
     if (first) {
       state.story.battery = true;
       state.story.cave = true;
+      state.storyNodes.reef_shallow = true;
+      state.storyNodes.reef_cave = true;
       site.found = true;
       addItem('battery', 1);
       Sfx.playItem();
@@ -2252,6 +2456,8 @@ function inspectStorySite(site) {
     if (first) {
       state.story.fuel = true;
       site.found = true;
+      state.storyNodes.cove_bridge = true;
+      state.storyNodes.cove_hold = true;
       addItem('fuel', 1);
       Sfx.playItem();
       refreshQuests();
@@ -2279,6 +2485,8 @@ function inspectStorySite(site) {
     if (first) {
       state.story.spark = true;
       site.found = true;
+      state.storyNodes.ash_station = true;
+      state.storyNodes.ash_tunnel = true;
       addItem('spark', 1);
       Sfx.playItem();
       refreshQuests();
@@ -2374,27 +2582,41 @@ function travelTo(index) {
   startSailing(index);
 }
 
+const CAT_ORDER = ['生存', '工具', '防御', '特殊'];
+const CAT_OF = { campfire: '生存', shelter: '生存', axe: '工具', spear: '工具', waterskin: '工具', torch: '工具', wall: '防御', trap: '防御', beacon: '特殊' };
+
+function recipeLocked(r) {
+  if (r.id === 'wall' || r.id === 'trap') return !state.tools.axe;
+  if (r.id === 'torch') return !state.story.fuel;
+  if (r.id === 'beacon') return !allStoryParts();
+  return false;
+}
+
 function renderCraft() {
   const grid = $('craftGrid');
-  grid.innerHTML = RECIPES.map(r => {
-    let owned = false;
-    if (r.once) owned = !!state.tools[r.id];
-    if (r.id === 'beacon' && beacon) owned = true;
-    const missingParts = r.id === 'beacon' ? missingStoryParts() : [];
-    const can = canPay(r.cost) && !owned && missingParts.length === 0;
-    const near = r.id !== 'beacon' || nearHill();
-    let btn = owned ? '已拥有' : (r.id === 'beacon' ? '建造无线电烽火台' : (r.kind === '建筑' ? '建造' : '制作'));
-    const needAxe = (r.id === 'wall' || r.id === 'trap') && !state.tools.axe;
-    if (needAxe) btn = '需要石斧';
-    if (r.id === 'beacon' && !near && !owned) btn = '需靠近信号高地';
-    if (r.id === 'beacon' && missingParts.length && !owned) btn = '缺少 ' + missingParts.join(' / ');
-    return `<div class="craft-card ${can ? '' : 'locked'}">
-      <div class="craft-top"><div class="craft-icon">${r.icon}</div><div><span class="craft-name">${r.name}</span><span class="craft-type">${r.kind}</span></div></div>
-      <p class="craft-desc">${r.desc}${r.id === 'beacon' && !near ? '<br><span style="color:#d98b76">你必须在信号高地上才能建造。</span>' : ''}${r.id === 'beacon' && missingParts.length ? `<br><span style="color:#d98b76">还需部件：${missingParts.join('、')}</span>` : ''}</p>
-      <div class="craft-cost">${costText(r.cost)}</div>
-      <button class="craft-btn" data-craft="${r.id}" ${can && near && !needAxe ? '' : (needAxe ? '' : 'disabled')}>${btn}</button>
-    </div>`;
-  }).join('');
+  if (!grid) return;
+  let html = '';
+  CAT_ORDER.forEach(cat => {
+    const rows = RECIPES.filter(r => (CAT_OF[r.id] || '特殊') === cat);
+    if (!rows.length) return;
+    html += '<div class="craft-cat"><h4>' + cat + '</h4><div class="craft-row">';
+    rows.forEach(r => {
+      const locked = recipeLocked(r);
+      const owned = !!(r.once && state.tools[r.id]);
+      const can = !locked && canPay(r.cost) && !owned && (r.id !== 'beacon' || nearHill());
+      const name = locked ? '？？？' : r.name;
+      const desc = locked ? '继续探索以解锁图纸' : r.desc;
+      const label = owned ? '已拥有' : (locked ? '未解锁' : (r.kind === '建筑' ? '建造' : '制作'));
+      html += '<div class="craft-card' + (locked ? ' locked' : '') + '">'
+        + '<div class="craft-top"><div class="craft-icon">' + (locked ? '❓' : r.icon) + '</div>'
+        + '<div><span class="craft-name">' + name + '</span><span class="craft-type">' + r.kind + '</span></div></div>'
+        + '<p class="craft-desc">' + desc + '</p>'
+        + (locked ? '' : '<div class="craft-cost">' + costText(r.cost) + '</div>')
+        + '<button class="craft-btn" data-craft="' + r.id + '" ' + (can ? '' : 'disabled') + '>' + label + '</button></div>';
+    });
+    html += '</div></div>';
+  });
+  grid.innerHTML = html;
 }
 
 function craft(id) {
@@ -2435,7 +2657,7 @@ function craft(id) {
   }
 
   if (id === 'beacon') {
-    buildBeacon();
+    openEndingChoice();
     return;
   }
 
@@ -2475,11 +2697,12 @@ function tryBuildBeacon() {
     return;
   }
   if (!canPay(cost)) { log('缺材料', 'bad'); return; }
-  buildBeacon();
+  openEndingChoice();
 }
 
 function buildBeacon() {
   if (beacon) return;
+  if (!hill) { log('不在高地', 'warn'); return; }
   if (missingStoryParts().length) {
     log('缺部件', 'warn');
     return;
@@ -2492,6 +2715,7 @@ function buildBeacon() {
   removeItem('fuel', 1);
   removeItem('spark', 1);
   state.story.radio = true;
+  state.storyNodes.signal_tower = true;
   beacon = {
     x: hill.x, y: hill.y, fuel: 50, progress: 0,
     emptyWarned: false
@@ -2703,6 +2927,10 @@ function updateSanity(dt) {
   if (night && !lit && !state.escapeMode) state.sanityTimer += dt;
   else state.sanityTimer = 0;
   state.sanityOn = state.sanityTimer > 30;
+  if (state.sanityTimer >= 60 && state.phase === 'playing') {
+    showEndModal('D');
+    return;
+  }
   if (state.sanityOn) {
     state.heartbeatT = (state.heartbeatT || 0) - dt;
     if (state.heartbeatT <= 0) {
@@ -2865,6 +3093,7 @@ function update(dt) {
 
   if (!state.hillFound && hill && dist(state.player.x, state.player.y, hill.x, hill.y) < 190) {
     state.hillFound = true;
+    state.storyNodes.signal_letter = true;
     log('到高地了', 'good');
   }
 
@@ -3445,6 +3674,20 @@ function inCargoHold() {
   return Math.abs(state.player.x - site.x) < 150 && Math.abs(state.player.y - site.y) < 130;
 }
 
+function drawLore(l) {
+  const pulse = 0.55 + Math.sin(tNow * 3 + l.x) * 0.25;
+  ctx.save();
+  ctx.translate(l.x, l.y);
+  ctx.shadowColor = 'rgba(240,220,150,' + pulse + ')';
+  ctx.shadowBlur = 10 + pulse * 8;
+  ctx.fillStyle = '#e8dcb8';
+  ctx.fillRect(-7, -9, 14, 18);
+  ctx.strokeStyle = 'rgba(120,95,60,.7)';
+  ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(-4, -4); ctx.lineTo(4, -4); ctx.moveTo(-4, 0); ctx.lineTo(4, 0); ctx.moveTo(-4, 4); ctx.lineTo(2, 4); ctx.stroke();
+  ctx.restore();
+}
+
 function drawWall(w) {
   const ratio = Math.max(0, w.hp / w.maxHp);
   ctx.save();
@@ -4000,7 +4243,12 @@ function startSailing(index) {
   $('hud').classList.add('hidden');
   $('quest').classList.add('hidden');
   $('mobileCompass').classList.add('hidden');
+  $('touchUI').classList.remove('hidden');
   $('sailHud').classList.remove('hidden');
+  const hint = $('sailHint');
+  if (hint) hint.textContent = activeInterfaceMode() === 'mobile'
+    ? '摇杆划桨 · 疾跑加速 · 互动捅鲨鱼'
+    : 'WASD 划桨 · Shift 加速 · E 捅鲨鱼';
   log('出海 → ' + ISLANDS[index].name, 'warn');
   Sfx.playOcean();
   updateSailHud();
@@ -4162,9 +4410,12 @@ function finishSailing() {
   state.phase = 'playing';
   state.sailProgress = 0;
   $('sailHud').classList.add('hidden');
+  const hint2 = $('sailHint');
+  if (hint2) hint2.textContent = 'WASD 划桨 · Shift 加速 · E 捅鲨鱼';
   $('hud').classList.remove('hidden');
   $('quest').classList.remove('hidden');
   $('mobileCompass').classList.remove('hidden');
+  $('touchUI').classList.remove('hidden');
   loadIsland(idx);
   state.clock = (state.clock + 55) % 1440;
   state.stats.energy = clamp(state.stats.energy - 5, 0, 100);
@@ -4348,6 +4599,7 @@ function render() {
   shelters.forEach(s => drawables.push({ y: s.y, fn: () => drawShelter(s) }));
   walls.forEach(w => drawables.push({ y: w.y, fn: () => drawWall(w) }));
   traps.forEach(tr => drawables.push({ y: tr.y, fn: () => drawTrap(tr) }));
+  loreSites.forEach(l => { if (!l.got) drawables.push({ y: l.y, fn: () => drawLore(l) }); });
   enemies.forEach(e => drawables.push({ y: e.y, fn: () => drawEnemy(e) }));
   if (beacon) drawables.push({ y: beacon.y, fn: drawBeacon });
   drawables.push({ y: state.player.y, fn: drawPlayer });
@@ -4533,7 +4785,52 @@ function syncMenuButtons() {
   normal.classList.toggle('hidden', saved);
 }
 
-function showEndModal() {
+const ENDINGS = {
+  A: { kicker: 'ERASED · 被抹去的幸存者', title: '被抹去的幸存者', tone: 'normal',
+    text: '军方救援船靠岸了。你被注射了镇静剂，按在担架上。领队低声说：‘确认海燕704无人生还，证据销毁。’ 你活下来了，但当你醒来时，你失去了关于这座岛的所有记忆。' },
+  B: { kicker: 'THE SCAR · 带血的真相', title: '带血的真相', tone: 'dark',
+    text: '民用救援船接走了你。你将黑匣子和日记交给了记者。一周后，军方实验的内幕震惊世界。但你死在了一个安静的清晨，警方判定为‘抑郁自杀’。那份真相，永远留下了一道疤。' },
+  C: { kicker: 'THE WATCHER · 新的守望者', title: '新的守望者', tone: 'green',
+    text: '你亲手砸烂了电台。你穿上兽皮，涂上血环，走入丛林深处。十年后，你站在悬崖边，看着一架新的飞机坠入海面。你尖叫着，向残骸跑去。' },
+  D: { kicker: 'DEEP SEA · 深海之梦', title: '深海之梦', tone: 'dark',
+    text: '救援船根本没有来。你的身体已被海风冻僵。你微笑着冲向大海，以为那是登船的舷梯。半个月后，沙滩上冲上一只漂流瓶，里面是你写满荒谬幻想的日记。' }
+};
+const LORE_TOTAL = STORY_ORDER.reduce((n, k) => n + STORY_DB[k].lore.length, 0);
+
+function loreCount() {
+  return Object.keys(state.lore || {}).filter(id => !!LORE_INDEX[id]).length;
+}
+
+function openEndingChoice() {
+  if (uiModal === 'book') closeBook();
+  uiModal = 'ending';
+  const count = loreCount();
+  const canB = count >= 4 || (state.inv.blackbox || 0) > 0;
+  const canC = count >= LORE_TOTAL;
+  const b = $('choiceB'), c = $('choiceC');
+  b.disabled = !canB;
+  c.disabled = !canC;
+  $('choiceBNote').textContent = canB ? '证据充足' : '证据不足（还需 ' + Math.max(0, 4 - count) + ' 份档案）';
+  $('choiceCNote').textContent = canC ? '你已读完全部档案' : '档案不全（' + count + '/' + LORE_TOTAL + '）';
+  $('endingChoiceModal').classList.remove('hidden');
+}
+
+function chooseEnding(kind) {
+  state.endingChoice = kind;
+  $('endingChoiceModal').classList.add('hidden');
+  if (kind === 'C') {
+    uiModal = null;
+    log('砸了电台', 'warn');
+    showStory('ENDING · 新的守望者', '拆毁通讯设备', [ENDINGS.C.text], () => {
+      showEndModal('C');
+    });
+    return;
+  }
+  uiModal = null;
+  buildBeacon();
+}
+
+function showEndModal(kind) {
   state.phase = 'end';
   state.resting = false;
   state.totalDays = state.day;
@@ -4543,11 +4840,14 @@ function showEndModal() {
   $('finale').classList.add('hidden');
   $('end').classList.add('hidden');
   $('quest').classList.remove('mobile-open');
-  $('endModalText').textContent = (state.inv.blackbox || 0) > 0 ? HIDDEN_TEXT : END_TEXT;
-  const isHidden = (state.inv.blackbox || 0) > 0;
-  $('endModalKicker').textContent = isHidden ? 'THE COVER-UP · 被掩盖的真相' : 'RESCUED · 获救';
-  $('endModalTitle').textContent = isHidden ? '被掩盖的真相' : '你活下来了';
-  $('endModal').classList.toggle('hidden-ending', isHidden);
+  const key = ENDINGS[kind || state.endingChoice] ? (kind || state.endingChoice) : 'A';
+  const E = ENDINGS[key];
+  $('endModalText').textContent = E.text;
+  $('endModalKicker').textContent = E.kicker;
+  $('endModalTitle').textContent = E.title;
+  const modal = $('endModal');
+  modal.classList.toggle('hidden-ending', E.tone === 'dark');
+  modal.classList.toggle('ending-green', E.tone === 'green');
   const s = state.stats;
   const status = (s.hunger > 0 ? '没饿死' : '饿过') + '、' + (s.warmth > 0 ? '没冻死' : '冻过');
   $('endModalStats').innerHTML = `
@@ -4557,6 +4857,9 @@ function showEndModal() {
     <div><b>${state.totalFishCaught || 0}</b><span>捕鱼</span></div>
     <div><b>${Math.round(s.health)}</b><span>剩余生命</span></div>
     <div><b>${status}</b><span>最终状态</span></div>`;
+  $('endModalRecord').innerHTML = '最终记录 · 存活 <b>' + state.day + '</b> 天 · 档案 <b>'
+    + loreCount() + '/' + LORE_TOTAL + '</b> · 频道 <b>'
+    + ({ A: '公开求救', B: '民用频道', C: '拆毁电台', D: '无' }[key]) + '</b>';
   $('endModal').classList.remove('hidden');
 }
 
@@ -4610,15 +4913,14 @@ function winGame() {
   if (state.phase !== 'playing') return;
   state.rescued = true;
   state.totalDays = state.day;
-  showEndModal();
+  const key = state.endingChoice === 'B' ? 'B' : 'A';
+  showEndModal(key);
 }
 
 function closeModal() {
-  if (uiModal === 'craft') closeCraft();
-  else if (uiModal === 'help') closeHelp();
+  if (uiModal === 'book') closeBook();
   else if (uiModal === 'guide') closeGuide();
   else if (uiModal === 'story') closeStory();
-  else if (uiModal === 'map') closeMap();
 }
 
 /* --------------------------- 事件绑定 --------------------------- */
@@ -4635,6 +4937,12 @@ $('volSlider').addEventListener('input', e => {
   Sfx.setVolume(Number(e.target.value) / 100);
 });
 $('endMenuBtn').addEventListener('click', () => { clearSave(); location.reload(); });
+document.querySelectorAll('[data-ending]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    if (btn.disabled) return;
+    chooseEnding(btn.dataset.ending);
+  });
+});
 
 // 音效：首次点击/按键后再初始化，绕过浏览器自动播放限制
 $('muteBtn').addEventListener('click', () => {
@@ -4648,9 +4956,9 @@ window.addEventListener('keydown', unlockAudio);
 $('restartBtn').addEventListener('click', () => location.reload());
 $('craftBtn').addEventListener('click', openCraft);
 $('restBtn').addEventListener('click', toggleRest);
-$('closeCraft').addEventListener('click', closeCraft);
+$('closeBook').addEventListener('click', closeBook);
+document.querySelectorAll('.book-tab').forEach(b => b.addEventListener('click', () => switchBookTab(b.dataset.tab)));
 $('helpBtn').addEventListener('click', openHelp);
-$('closeHelp').addEventListener('click', closeHelp);
 $('helpOk').addEventListener('click', closeHelp);
 $('startGuideBtn').addEventListener('click', () => openGuide(0));
 $('guideFromHelp').addEventListener('click', () => {
@@ -4663,7 +4971,6 @@ $('guideNext').addEventListener('click', nextGuide);
 $('guidePrev').addEventListener('click', prevGuide);
 $('closeStory').addEventListener('click', closeStory);
 $('storyOk').addEventListener('click', closeStory);
-$('closeMap').addEventListener('click', closeMap);
 $('mapGrid').addEventListener('click', e => {
   const card = e.target.closest('[data-island]');
   if (!card || card.disabled) return;
@@ -4703,6 +5010,12 @@ window.addEventListener('keydown', e => {
     else if (state.phase === 'end') location.reload();
     return;
   }
+  if (e.code === 'Tab') {
+    e.preventDefault();
+    if (uiModal === 'book') closeBook();
+    else if (!uiModal && (state.phase === 'playing' || state.phase === 'menu')) openBook('notes');
+    return;
+  }
   if (state.phase === 'sailing') {
     if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(e.code)) keys.add(e.code);
     if (e.code === 'KeyE' && !e.repeat) sailPokeShark();
@@ -4715,10 +5028,14 @@ window.addEventListener('keydown', e => {
   }
   if (uiModal) {
     if (uiModal === 'story' && (e.code === 'KeyE' || e.code === 'Space')) { closeStory(); return; }
-    if (e.code === 'KeyC' && uiModal === 'craft') closeCraft();
+    if (uiModal === 'book') {
+      if (e.code === 'KeyC') switchBookTab('craft');
+      if (e.code === 'KeyM') switchBookTab('map');
+    }
     return;
   }
   if (e.code === 'KeyC') { openCraft(); return; }
+  if (e.code === 'KeyM') { openMap(); return; }
   if (e.code === 'KeyR') { toggleRest(); return; }
   if (e.code === 'KeyE') { if (!e.repeat) interact(); return; }
   if (e.code === 'KeyH') { openHelp(); return; }
