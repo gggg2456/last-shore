@@ -72,6 +72,8 @@ let storySites = [];
 let enemies = [];
 let rocks = [];
 let particles = [];
+const CAP_BLOOD = 50, CAP_SPLASH = 36, CAP_MIST = 28, CAP_FLOAT = 24;
+function capPush(arr, item, cap) { if (arr.length >= cap) arr.shift(); arr.push(item); return arr; }
 let walls = [];
 let traps = [];
 let loreSites = [];
@@ -971,6 +973,7 @@ function spawnEnemies(spawn) {
 function addEnemy(type, x, y, guard = false) {
   const def = ENEMY_DEFS[type];
   // 雾林特色：野猪基础略快（冲锋机制见 updateEnemies，贴脸后有冷却窗口）
+  if (enemies.length >= 70) return;
   const mistRage = type === 'boar' && (ISLANDS[state.currentIsland] || ISLANDS[0]).key === 'mist' ? 1.15 : 1;
   enemies.push({
     type, name: def.name, x, y, hp: def.hp, maxHp: def.hp,
@@ -1050,8 +1053,16 @@ function loadIsland(index) {
 
 /* --------------------------- 输入与界面 --------------------------- */
 
+let perfScale = 1;
+function baseDPR() {
+  const raw = window.devicePixelRatio || 1;
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const touch = (navigator.maxTouchPoints || 0) > 0;
+  const cap = (coarse || touch) ? 1.5 : 2;
+  return Math.max(0.7, Math.min(raw, cap) * perfScale);
+}
 function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  DPR = baseDPR();
   VW = window.innerWidth;
   VH = window.innerHeight;
   canvas.width = Math.floor(VW * DPR);
@@ -1241,7 +1252,7 @@ function log(message, kind = '') {
 }
 
 function floatText(x, y, text, color) {
-  state.floats.push({ x, y, text, color: color || '#f4e3b8', life: 1.3, max: 1.3 });
+  capPush(state.floats, { x, y, text, color: color || '#f4e3b8', life: 1.3, max: 1.3 }, CAP_FLOAT);
 }
 
 // 受击血珠：5-8 个小红点向四周飞溅淡出
@@ -1250,14 +1261,14 @@ function spawnBlood(x, y) {
   for (let i = 0; i < count; i++) {
     const a = Math.random() * Math.PI * 2;
     const sp = 40 + Math.random() * 95;
-    particles.push({
+    capPush(particles, {
       x, y: y - 6,
       vx: Math.cos(a) * sp,
       vy: Math.sin(a) * sp - 22,
       life: 0.5 + Math.random() * 0.35,
       max: 0.85,
       r: 1 + Math.random() * 1.4
-    });
+    }, CAP_BLOOD);
   }
 }
 
@@ -1750,6 +1761,11 @@ function updateEnemies(dt) {
     }
 
     const d = dist(p.x, p.y, e.x, e.y);
+    if (d > 1200) {
+      e.wanderT -= dt;
+      if (e.wanderT <= 0) { e.dir = rand() * Math.PI * 2; e.wanderT = 2 + rand() * 3; }
+      continue;
+    }
     const novice = state.currentIsland === 0 && state.day <= 2 ? 0.5 : 1;
     const aggroRange = e.aggro * (night ? 1.5 : 1) * novice;
 
@@ -1762,7 +1778,7 @@ function updateEnemies(dt) {
       if (e.throwCd <= 0 && d < 340) {
         e.throwCd = 2.4;
         const a = Math.atan2(p.y - e.y, p.x - e.x);
-        projectiles.push({ x: e.x, y: e.y, vx: Math.cos(a) * 330, vy: Math.sin(a) * 330, life: 1.7 });
+        if (projectiles.length < 40) projectiles.push({ x: e.x, y: e.y, vx: Math.cos(a) * 330, vy: Math.sin(a) * 330, life: 1.7 });
         Sfx.chop();
       }
       continue;
@@ -3251,7 +3267,7 @@ function update(dt) {
   updateSuffocation(dt);
   updateParticles(dt);
   if (caveEntrance && !inCave) {
-    if (Math.random() < dt * 8) caveParticles.push({ x: caveEntrance.x + (Math.random() * 40 - 20), y: caveEntrance.y + 6, vy: -14 - Math.random() * 16, life: 1.6 });
+    if (Math.random() < dt * 8) capPush(caveParticles, { x: caveEntrance.x + (Math.random() * 40 - 20), y: caveEntrance.y + 6, vy: -14 - Math.random() * 16, life: 1.6 }, CAP_MIST);
     caveParticles.forEach(p => { p.y += p.vy * dt; p.life -= dt; });
     caveParticles = caveParticles.filter(p => p.life > 0);
   }
@@ -4687,14 +4703,14 @@ function updateSailing(dt) {
   sail.sharks = sail.sharks.filter(s => !s.gone);
 
   if (paddle > 0 && Math.random() < dt * 24) {
-    sail.splashes.push({
+    capPush(sail.splashes, {
       x: (Math.random() < 0.5 ? -1 : 1) * (34 + Math.random() * 22),
       y: 8 + Math.random() * 12,
       vx: (Math.random() * 2 - 1) * 40,
       vy: -30 - Math.random() * 50,
       life: 0.45 + Math.random() * 0.25,
       max: 0.7
-    });
+    }, CAP_SPLASH);
   }
   sail.splashes.forEach(sp => { sp.life -= dt; sp.x += sp.vx * dt; sp.y += sp.vy * dt; });
   sail.splashes = sail.splashes.filter(sp => sp.life > 0);
@@ -5270,6 +5286,14 @@ $('muteBtn').addEventListener('click', () => {
   Sfx.toggleMute();
 });
 const unlockAudio = () => { Sfx.init(); Sfx.resume(); };
+function resumeAudio() {
+  try {
+    if (Sfx.ctx && Sfx.ctx.state !== 'running') Sfx.ctx.resume().catch(() => {});
+  } catch (e) { /* 忽略 */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resumeAudio(); });
+window.addEventListener('pageshow', resumeAudio);
+window.addEventListener('focus', resumeAudio);
 window.addEventListener('pointerdown', unlockAudio, { passive: true });
 window.addEventListener('keydown', unlockAudio);
 $('restartBtn').addEventListener('click', () => location.reload());
@@ -5372,10 +5396,22 @@ document.querySelectorAll('.modal').forEach(m => {
 
 /* --------------------------- 启动 --------------------------- */
 
+let perfAcc = 0, perfFrames = 0;
+function perfSample(dt) {
+  perfAcc += dt;
+  perfFrames++;
+  if (perfAcc < 2) return;
+  const fps = perfFrames / perfAcc;
+  perfAcc = 0; perfFrames = 0;
+  if (fps < 45 && perfScale > 0.62) { perfScale = 0.62; resize(); }
+  else if (fps < 30 && perfScale > 0.45) { perfScale = 0.45; resize(); }
+}
+
 function frame(now) {
   const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
   lastTime = now;
   tNow += dt;
+  perfSample(dt);
   Sfx.updateBgm(dt);
   if ((state.phase === 'playing' || state.phase === 'sailing') && !uiModal) update(dt);
   render();
