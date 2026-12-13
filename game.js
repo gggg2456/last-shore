@@ -425,6 +425,7 @@ const state = {
   storyNodes: {},
   story: { blackbox: false, coil: false, battery: false, fuel: false, spark: false, camp: false, cave: false, radio: false, raftFixed: false, spareBox: false },
   achievements: {},
+  runAchv: {},
   currentIsland: 0,
   sailTarget: 0,
   sailProgress: 0,
@@ -4989,6 +4990,7 @@ function render() {
 
 const SAVE_KEY = 'last_shore_save';
 const ACHV_KEY = 'last_shore_achv';
+const ACHV_NAMES = { first_blood: '首次击杀', dark_walker: '黑暗行者', survivor: '幸存者' };
 const HIDDEN_TEXT = '救援船靠岸了。但走下来的不是平民，而是穿着防化服、端着步枪的军人。他们粗暴地收走了你的黑匣子，把你按在担架上。你听见领队低声说：‘确认海燕 704 的残骸无人生还，带他走。’ 你活下来了，但这片海里的秘密，永远不见天日。';
 
 function loadAchievements() {
@@ -5003,6 +5005,8 @@ function saveAchievements() {
 function unlockAchievement(id, title) {
   if (!state.achievements || state.achievements[id]) return false;
   state.achievements[id] = Date.now();
+  if (!state.runAchv) state.runAchv = {};
+  state.runAchv[id] = true;
   saveAchievements();
   const el = document.createElement('div');
   el.className = 'achv-toast';
@@ -5167,6 +5171,10 @@ function showEndModal(kind) {
   $('endModalRecord').innerHTML = '最终记录 · 存活 <b>' + state.day + '</b> 天 · 档案 <b>'
     + loreCount() + '/' + LORE_TOTAL + '</b> · 频道 <b>'
     + ({ A: '公开求救', B: '民用频道', C: '拆毁电台', D: '无' }[key]) + '</b>';
+  const got = Object.keys(ACHV_NAMES).filter(id => state.runAchv && state.runAchv[id]);
+  $('endModalAchieve').innerHTML = '成就 <b>' + got.length + '/3</b>'
+    + (got.length ? ' · ' + got.map(id => ACHV_NAMES[id]).join('、') : '')
+    + (got.length === 3 ? ' <span class="crown">👑</span>' : '');
   $('endModal').classList.remove('hidden');
 }
 
@@ -5175,6 +5183,7 @@ function showEndModal(kind) {
 function startGame() {
   if (state.phase !== 'menu') return;
   state.phase = 'playing';
+  state.runAchv = {};
   Sfx.playOcean();
   $('start').classList.add('hidden');
   log('你醒了', 'warn');
