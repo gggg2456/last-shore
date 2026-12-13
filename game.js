@@ -436,6 +436,7 @@ const state = {
   totalWood: 0,
   sick: false,
   poison: 0,
+  fracture: false,
   suffocate: false,
   cargoTimer: 0,
   rockTimer: 15,
@@ -550,6 +551,7 @@ const ITEMS = {
   cleanWater:{ name: '净水', icon: '🫧', desc: '干净的水。' },
   canvas:    { name: '帆布', icon: '⛵', desc: '修木筏用。' },
   tea:       { name: '提神茶', icon: '🍵', desc: '喝下后恢复体力并有短暂加速。' },
+  splint:    { name: '夹板', icon: '🪵', desc: '固定断骨，解除骨折。' },
   blackbox:  { name: '黑匣子', icon: '🎙️', desc: '旧呼救频率。' },
   coil:      { name: '铜线圈', icon: '🧲', desc: '旧电台线圈。' },
   battery:   { name: '蓄电池', icon: '🔋', desc: '还有一点电。' },
@@ -583,6 +585,7 @@ const RECIPES = [
   { id: 'waterskin', name: '水囊', icon: '🧴', kind: '容器', desc: '装生水带走。会磨损。', cost: { fiber: 3, coconut: 2 }, once: true },
   { id: 'torch', name: '火把', icon: '🕯️', kind: '工具', desc: '照亮货舱。', cost: { wood: 2, fiber: 1 }, once: true },
   { id: 'tea', name: '提神茶', icon: '🍵', kind: '饮品', desc: '体力 +40，15 秒移速 +20%。需篝火。', cost: { water: 1, herb: 1 } },
+  { id: 'splint', name: '夹板', icon: '🪵', kind: '药品', desc: '木材+纤维捆成，能接断骨。', cost: { wood: 2, fiber: 3 } },
   { id: 'wall', name: '木栅栏', icon: '🧱', kind: '建筑', desc: '阻挡野兽与野人。', cost: { wood: 4, fiber: 2 } },
   { id: 'trap', name: '尖刺陷阱', icon: '🪤', kind: '建筑', desc: '踩中扣 3 血并眩晕。', cost: { wood: 3, fiber: 4 } },
   { id: 'campfire', name: '篝火', icon: '🔥', kind: '建筑', desc: '取暖、烤肉。耗柴。', cost: { wood: 8, stone: 5 } },
@@ -1435,6 +1438,15 @@ function updateHUD() {
     tags += '<span class="tag cold">野兽逼近</span>';
   }
   $('statusTags').innerHTML = tags;
+  const debuffs = [];
+  if (state.bleed > 0) debuffs.push({ icon: '🩸', name: '流血', time: Math.ceil(state.bleed), tip: '持续掉血 · 体力消耗×2 · 疾跑加剧 · 草药/睡眠可解' });
+  if (state.poison > 0) debuffs.push({ icon: '☠️', name: '中毒', time: Math.ceil(state.poison), tip: '移速 -20% · 持续掉血 · 只能靠草药' });
+  if (state.fracture) debuffs.push({ icon: '🦴', name: '骨折', time: 0, tip: '无法疾跑 · 移动额外耗体 · 需要夹板或睡眠' });
+  if (s.warmth < 20) debuffs.push({ icon: '🥶', name: '失温', time: 0, tip: '攻击力减半 · 体力恢复极慢 · 靠近火源或喝热茶' });
+  if (s.hunger <= 0) debuffs.push({ icon: '🍽️', name: '饥饿', time: 0, tip: '体力上限减半 · 眼前发黑 · 快吃东西' });
+  if (s.thirst <= 0) debuffs.push({ icon: '💧', name: '脱水', time: 0, tip: '体力上限减半 · 眼前发黑 · 快喝水' });
+  const bar = $('debuffBar');
+  if (bar) bar.innerHTML = debuffs.map(d => '<span class="debuff" data-tip="' + d.tip + '"><b>' + d.icon + '</b><small>' + d.name + (d.time ? ' ' + d.time + 's' : '') + '</small></span>').join('');
   $('chapterText').textContent = storyChapter();
 
   let body = '状态良好';
@@ -1613,7 +1625,7 @@ function attackEnemy(e) {
   if (state.attackCd > 0) return;
   const p = state.player;
   const spear = !!state.tools.spear;
-  const damage = spear ? 2 : 1;
+  const damage = state.stats.warmth < 20 ? Math.max(1, Math.round((spear ? 2 : 1) * 0.5)) : (spear ? 2 : 1);
   state.attackCd = 0.45;
   state.stats.energy = clamp(state.stats.energy - 1.5, 0, 100);
   p.dir = Math.atan2(e.y - p.y, e.x - p.x);
@@ -1668,6 +1680,12 @@ function hurtPlayer(amount, source) {
   if (source === '岛蛇') {
     state.poison = Math.max(state.poison, 5);
     log('中毒了！', 'bad');
+  }
+  if ((source === '野猪' || source === '落石') && !state.fracture
+      && state.day > 2 && state.gameTime >= (state.fractureImmuneUntil || 0)
+      && Math.random() < 0.6) {
+    state.fracture = true;
+    log('骨头断了', 'bad');
   }
   if (state.stats.health <= 0) endGame(false);
 }
@@ -2025,6 +2043,9 @@ function napSleep() {
   state.stats.hunger = clamp(state.stats.hunger - 15, 0, 100);
   state.stats.thirst = clamp(state.stats.thirst - 20, 0, 100);
   state.resting = false;
+  state.bleed = 0;
+  if (state.fracture) state.fractureImmuneUntil = state.gameTime + 90;
+  state.fracture = false;
   log('体力回满', 'good');
 }
 
@@ -2045,6 +2066,9 @@ function trySleep() {
   state.stats.thirst = clamp(state.stats.thirst - 23, 0, 100);
   state.stats.warmth = clamp(state.stats.warmth + 26, 0, 100);
   state.resting = false;
+  state.bleed = 0;
+  if (state.fracture) state.fractureImmuneUntil = state.gameTime + 90;
+  state.fracture = false;
   log('睡到清晨', 'good');
 }
 
@@ -2153,8 +2177,16 @@ function useItem(id) {
     removeItem('tea', 1);
     state.stats.energy = clamp(state.stats.energy + 40, 0, 100);
     state.buffSpeed = 15;
+    state.stats.warmth = clamp(state.stats.warmth + 30, 0, 100);
     floatText(state.player.x, state.player.y - 30, '+40 体力', '#c9e6bd');
     log('体力+40', 'good');
+    return;
+  }
+  if (id === 'splint') {
+    removeItem('splint', 1);
+    if (state.fracture) state.fractureImmuneUntil = state.gameTime + 90;
+    state.fracture = false;
+    log('骨头接上了', 'good');
     return;
   }
   if (id === 'herb') {
@@ -2813,7 +2845,7 @@ function travelTo(index) {
 }
 
 const CAT_ORDER = ['生存', '工具', '防御', '特殊'];
-const CAT_OF = { campfire: '生存', shelter: '生存', tea: '生存', axe: '工具', spear: '工具', waterskin: '工具', torch: '工具', wall: '防御', trap: '防御', beacon: '特殊' };
+const CAT_OF = { campfire: '生存', shelter: '生存', tea: '生存', splint: '生存', axe: '工具', spear: '工具', waterskin: '工具', torch: '工具', wall: '防御', trap: '防御', beacon: '特殊' };
 
 function recipeLocked(r) {
   if (r.id === 'wall' || r.id === 'trap') return !state.tools.axe;
@@ -2917,6 +2949,9 @@ function craft(id) {
     traps.push({ x: spot.x, y: spot.y, armed: true });
     damageTool('axe', 2);
     log('陷阱埋好了', 'good');
+  } else if (id === 'splint') {
+    addItem('splint', 1);
+    log('夹板做好了', 'good');
   }
   closeCraft();
 }
@@ -3059,8 +3094,15 @@ function updatePlayer(dt) {
   dx /= Math.max(len, 0.0001);
   dy /= Math.max(len, 0.0001);
   let speed = 118 * Math.min(1, len) * (state.buffSpeed > 0 ? 1.2 : 1);
-  const sprint = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchSprint) && state.stats.energy > 2 && len > 0.5;
+  const sprint = (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchSprint) && state.stats.energy > 2 && len > 0.5 && !state.fracture;
   if (sprint) speed = 178 * Math.min(1, len);
+  const baseWalk = speed;
+  let slowMul = 1;
+  if (state.poison > 0) slowMul = Math.min(slowMul, 0.8);
+  if (state.fracture && state.stats.warmth < 20) slowMul = Math.min(slowMul, 0.6);
+  speed *= slowMul;
+  // 多重减益不乘算到底：保底 40% 基础移速
+  speed = Math.max(speed, baseWalk * 0.4);
   if (state.stats.energy <= 0) speed *= 0.58;
   if (state.resting) speed *= 0.5;
   if (state.hellMode) speed *= 2;
@@ -3071,7 +3113,19 @@ function updatePlayer(dt) {
   p.dir = Math.atan2(dy, dx);
   p.moving = true;
   p.walk += dt * (sprint ? 15 : 10);
-  if (sprint) state.stats.energy = clamp(state.stats.energy - dt * 0.8, 0, 100);
+  if (sprint) state.stats.energy = clamp(state.stats.energy - dt * (state.bleed > 0 ? 1.6 : 0.8), 0, 100);
+  if (sprint && state.bleed > 0) {
+    state.bleed = Math.max(0, state.bleed - dt * 1.2);
+    state.stats.health = clamp(state.stats.health - dt * 0.5, 0, state.maxHealth);
+  }
+  if (state.fracture) {
+    state.pantCd = Math.max(0, (state.pantCd || 0) - dt);
+    if (state.pantCd <= 0 && Math.random() < dt * 0.9) {
+      state.pantCd = 2.2;
+      state.stats.energy = clamp(state.stats.energy - 1.5, 0, 100);
+      floatText(p.x, p.y - 34, '喘…', '#c9b18a');
+    }
+  }
 }
 
 function updateStats(dt) {
@@ -3088,14 +3142,17 @@ function updateStats(dt) {
 
   const inCombat = enemies.some(e => !e.dead && dist(state.player.x, state.player.y, e.x, e.y) < e.aggro);
   const sprinting = keys.has('ShiftLeft') || keys.has('ShiftRight') || touchSprint;
-  if (state.resting) s.energy = clamp(s.energy + 8 * dt, 0, 100);
+  const regenMul = s.warmth < 20 ? 0.25 : 1;
+  const energyCap = (s.hunger <= 0 || s.thirst <= 0) ? 50 : 100;
+  if (state.resting) s.energy = clamp(s.energy + 8 * regenMul * dt, 0, energyCap);
   else if (inCombat) {
     s.energy = clamp(s.energy - (state.player.moving ? 0.23 : 0.035) * dt, 0, 100);
   } else if (state.player.moving && sprinting) {
     /* 疾跑消耗在 updatePlayer 里 */
   } else {
-    s.energy = clamp(s.energy + 0.15 * dt, 0, 100);
+    s.energy = clamp(s.energy + 0.15 * regenMul * dt, 0, energyCap);
   }
+  if (s.hunger <= 0 || s.thirst <= 0) s.energy = Math.min(s.energy, 50);
 
   // 保暖范围缩小：必须贴着篝火/庇护所
   const shel = nearestShelter(90);
@@ -3256,6 +3313,7 @@ function update(dt) {
   }
 
   // 中毒：5 秒，每秒 0.5 血（草药可解）
+  if (s.hunger <= 0 || s.thirst <= 0) s.energy = Math.min(s.energy, 50);
   if (state.poison > 0) {
     state.poison = Math.max(0, state.poison - dt);
     state.stats.health = clamp(state.stats.health - dt * 0.5, 0, state.maxHealth);
@@ -4498,6 +4556,25 @@ function drawGrain() {
   ctx.restore();
 }
 
+function drawDebuffOverlay() {
+  if (state.poison > 0) {
+    const g = ctx.createRadialGradient(VW / 2, VH / 2, Math.min(VW, VH) * 0.30, VW / 2, VH / 2, Math.max(VW, VH) * 0.72);
+    g.addColorStop(0, 'rgba(60,140,70,0)');
+    g.addColorStop(1, 'rgba(50,150,60,.20)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VW, VH);
+  }
+  if (state.stats.hunger <= 0 || state.stats.thirst <= 0) {
+    const pulse = 0.10 + Math.abs(Math.sin(tNow * 1.3)) * 0.12;
+    ctx.fillStyle = 'rgba(0,0,0,' + pulse + ')';
+    [[0.12, 0.18, 90, 60], [0.88, 0.28, 110, 70], [0.2, 0.78, 120, 70], [0.8, 0.82, 90, 55]].forEach(([rx, ry, w, h]) => {
+      ctx.beginPath();
+      ctx.ellipse(VW * rx, VH * ry, w, h, 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+}
+
 function drawVignette() {
   const g = ctx.createRadialGradient(VW / 2, VH / 2, Math.min(VW, VH) * 0.35, VW / 2, VH / 2, Math.max(VW, VH) * 0.72);
   g.addColorStop(0, 'rgba(0,0,0,0)');
@@ -4994,6 +5071,7 @@ function render() {
     ctx.beginPath(); ctx.arc(sp.x, sp.y, 2, 0, Math.PI * 2); ctx.fill();
   });
   drawVignette();
+  drawDebuffOverlay();
   drawGrain();
   // 雾林：整屏浓雾
   if ((ISLANDS[state.currentIsland] || ISLANDS[0]).key === 'mist') {
@@ -5270,6 +5348,13 @@ $('volSlider').addEventListener('input', e => {
   Sfx.setVolume(Number(e.target.value) / 100);
 });
 $('endMenuBtn').addEventListener('click', () => { clearSave(); location.reload(); });
+$('debuffBar').addEventListener('click', e => {
+  const el = e.target.closest('.debuff');
+  if (!el) return;
+  const open = el.classList.contains('show-tip');
+  document.querySelectorAll('.debuff.show-tip').forEach(x => x.classList.remove('show-tip'));
+  if (!open) el.classList.add('show-tip');
+});
 $('confirmYes').addEventListener('click', () => { if (confirmYesCallback) confirmYesCallback(); });
 $('confirmNo').addEventListener('click', closeConfirm);
 document.querySelectorAll('[data-ending]').forEach(btn => {

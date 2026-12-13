@@ -889,3 +889,16 @@ body.mode-mobile .vol-slider{width:58px}
 .achieve-record{margin-top:-8px;color:#8b9a8e}
 .achieve-record b{color:#e4c07a}
 .achieve-record .crown{font-size:13px;margin-left:4px;filter:drop-shadow(0 0 6px rgba(240,200,90,.85))}
+
+/* ---------- 减益状态栏 ---------- */
+.debuff-bar{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0 2px;min-height:0}
+.debuff{position:relative;display:flex;flex-direction:column;align-items:center;width:36px;padding:3px 0 2px;border:1px solid rgba(200,90,70,.38);background:rgba(60,20,16,.28);border-radius:2px;cursor:pointer}
+.debuff b{font-size:13px;line-height:1.1}
+.debuff small{font-size:7px;color:#d9a08f;letter-spacing:.3px;white-space:nowrap}
+.debuff::after{content:attr(data-tip);position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);white-space:nowrap;
+  background:rgba(6,14,16,.96);border:1px solid var(--line2);color:#e6d7b5;font-size:9px;padding:5px 8px;display:none;z-index:60;pointer-events:none;border-radius:2px}
+.debuff:hover::after,.debuff.show-tip::after{display:block}
+
+.debuff{animation:debuffBreath 2.2s ease-in-out infinite}
+@keyframes debuffBreath{0%,100%{opacity:1}50%{opacity:.7}}
+@media (prefers-reduced-motion: reduce){.debuff{animation:none}}
