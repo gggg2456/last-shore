@@ -75,6 +75,7 @@ let particles = [];
 let walls = [];
 let traps = [];
 let loreSites = [];
+let partSites = [];
 let caveEntrance = null;
 let caveBack = { x: 0, y: 0 };
 let inCave = false;
@@ -412,6 +413,7 @@ const state = {
   weatherTimer: 95,
   flash: 0,
   player: { x: 0, y: 0, dir: -Math.PI / 2, moving: false, walk: 0 },
+  maxHealth: 100,
   stats: { health: 100, hunger: 88, thirst: 82, energy: 100, warmth: 100 },
   inv: { wood: 0, stone: 0, fiber: 0, coconut: 1, berries: 2, fish: 0, cookedFish: 0, meat: 0, cookedMeat: 0, herb: 0, water: 0, cleanWater: 0, blackbox: 0, coil: 0, battery: 0, fuel: 0, spark: 0 },
   tools: { axe: false, spear: false, waterskin: false, torch: false },
@@ -623,6 +625,7 @@ function generateWorld(islandIndex = 0) {
   traps = [];
   loreSites = [];
   caveEntrance = null;
+  partSites = [];
   inCave = false;
   caveParticles = [];
   rocks = [];
@@ -809,50 +812,53 @@ function generateWorld(islandIndex = 0) {
     }
   }
 
-  // 主线地点：每个岛只放一个关键地点
-  if (profile.site) {
-    const side = (profile.site === 'camp' || profile.site === 'fuel') ? 'west' : 'east';
-    const sitePool = reachable.filter(r => {
+  // 主线节点：每岛 2 个（雾林/火山的第二个在冰洞）；零件点单独存在，读齐才可拿
+  const mainKey = profile.key;
+  const mains = STORY_DB[mainKey].main;
+  const caveIsland = mainKey === 'mist' || mainKey === 'ash';
+  const pickSpot = (minD, avoid) => {
+    for (let tries = 0; tries < 240; tries++) {
+      const r = reachable[Math.floor(rand() * reachable.length)];
+      if (!r) continue;
       const t = map[r.y][r.x];
-      if (t.solid || t.type === 'pond') return false;
-      if (r.x < 4 || r.y < 4 || r.x > MAP_W - 5 || r.y > MAP_H - 5) return false;
+      if (!t || t.solid || t.type === 'pond') continue;
       const px = (r.x + 0.5) * TILE, py = (r.y + 0.5) * TILE;
-      const d = dist(px, py, spawn.x, spawn.y);
-      if (d < 220 || d > 1000) return false;
-      if (side === 'west' && r.x > cx - 4) return false;
-      if (side === 'east' && r.x < cx + 4) return false;
-      if (hill && dist(px, py, hill.x, hill.y) < 190) return false;
-      if (wreck && dist(px, py, wreck.x, wreck.y) < 180) return false;
-      return true;
-    });
-    sitePool.sort((a, b) => side === 'west' ? a.x - b.x : b.x - a.x);
-    let siteTile = sitePool[0] || null;
-    if (!siteTile) {
-      const fallback = reachable
-        .filter(r => !map[r.y][r.x].solid && map[r.y][r.x].type !== 'pond')
-        .filter(r => !hill || dist((r.x + 0.5) * TILE, (r.y + 0.5) * TILE, hill.x, hill.y) > 150)
-        .filter(r => !wreck || dist((r.x + 0.5) * TILE, (r.y + 0.5) * TILE, wreck.x, wreck.y) > 140);
-      siteTile = fallback.sort((a, b) => side === 'west' ? a.x - b.x : b.x - a.x)[0] || null;
+      if (dist(px, py, spawn.x, spawn.y) < minD) continue;
+      if (avoid && dist(px, py, avoid.x, avoid.y) < 140) continue;
+      if (storySites.some(s => dist(px, py, s.x, s.y) < 120)) continue;
+      if (hill && dist(px, py, hill.x, hill.y) < 130) continue;
+      if (wreck && dist(px, py, wreck.x, wreck.y) < 90) continue;
+      return { x: px, y: py };
     }
-    if (siteTile) {
-      if (profile.key === 'mist' || profile.key === 'ash') {
-        // 这两个岛的零件在冰洞深处，岛上只留下入口
-        caveEntrance = {
-          x: (siteTile.x + 0.5) * TILE,
-          y: (siteTile.y + 0.5) * TILE,
-          key: profile.key,
-          siteId: profile.site
-        };
-      } else {
-        storySites.push({
-          id: profile.site,
-          name: ({ camp: '西岸废弃营地', cave: '东侧海蚀洞', fuel: '沉船货舱', spark: '火山观测站' })[profile.site],
-          kind: profile.site,
-          x: (siteTile.x + 0.5) * TILE,
-          y: (siteTile.y + 0.5) * TILE,
-          found: false
-        });
-      }
+    return null;
+  };
+  const MAIN_KIND = { wreck: 'wreck', mist: 'camp', reef: 'cave', cove: 'fuel', ash: 'spark', signal: 'spark' };
+  const addStoryNode = (entry, spot) => storySites.push({
+    id: entry.id, islandKey: mainKey, name: entry.title, kind: MAIN_KIND[mainKey] || 'camp',
+    title: entry.title, carrier: entry.carrier, text: entry.text,
+    x: spot.x, y: spot.y, found: false
+  });
+  const PART_ITEM = { wreck: 'blackbox', mist: 'coil', reef: 'battery', cove: 'fuel', ash: 'spark' };
+
+  if (mainKey === 'signal') {
+    const s1 = pickSpot(200);
+    if (s1) addStoryNode(mains[0], s1);
+  } else if (caveIsland) {
+    const s1 = pickSpot(170);
+    if (s1) addStoryNode(mains[0], s1);
+    const c1 = pickSpot(200, s1);
+    if (c1) caveEntrance = { x: c1.x, y: c1.y, key: mainKey, siteId: mains[1].id };
+  } else {
+    const s1 = pickSpot(150);
+    if (s1) addStoryNode(mains[0], s1);
+    const s2 = pickSpot(170, s1);
+    if (s2) addStoryNode(mains[1], s2);
+    const base = s2 || s1;
+    if (base) {
+      let px = base.x + 30, py = base.y + 26;
+      if (!walkableAt(px, py)) { px = base.x; py = base.y + 30; }
+      if (!walkableAt(px, py)) { px = base.x; py = base.y; }
+      partSites.push({ id: mainKey + '_part', item: PART_ITEM[mainKey], x: px, y: py, islandKey: mainKey, taken: false });
     }
   }
 
@@ -997,7 +1003,7 @@ function saveCurrentIsland() {
   if (!map.length) return;
   islandCache.set(state.currentIsland, {
     map, reachable, nodes, fires, shelters, wreck, hill, beacon, dock,
-    storySites, enemies, walls, traps,
+    storySites, partSites, enemies, walls, traps,
     player: { x: state.player.x, y: state.player.y, dir: state.player.dir },
     camera: { x: camera.x, y: camera.y, tx: camera.tx, ty: camera.ty }
   });
@@ -1020,6 +1026,7 @@ function loadIsland(index) {
     beacon = cached.beacon;
     dock = cached.dock;
     storySites = cached.storySites;
+    partSites = cached.partSites || [];
     enemies = cached.enemies;
     walls = cached.walls || [];
     traps = cached.traps || [];
@@ -1366,29 +1373,26 @@ function renderInventory() {
   renderToolBadges();
 }
 
-function buildQuestList() {
-  $('questList').innerHTML = QUESTS.map(q => `<li data-q="${q.id}">${q.text}</li>`).join('');
-}
+function buildQuestList() { const el = $('questList'); if (el) el.innerHTML = ''; }
 
 function refreshQuests() {
   if (state.phase !== 'playing') return;
-  let firstIncomplete = true;
-  let completed = 0;
-  QUESTS.forEach(q => {
-    const el = $('questList').querySelector(`[data-q="${q.id}"]`);
-    if (!el) return;
-    const done = !!q.test();
-    const was = el.classList.contains('done');
-    el.classList.toggle('done', done);
-    el.classList.remove('active');
-    if (!done && firstIncomplete) {
-      el.classList.add('active');
-      firstIncomplete = false;
-    }
-    if (done) completed++;
-    if (done && !was) log('目标完成 ' + q.text, 'good');
-  });
-  $('questCount').textContent = completed + '/' + QUESTS.length;
+  const key = (ISLANDS[state.currentIsland] || ISLANDS[0]).key;
+  const total = STORY_DB[key].main.length;
+  const read = nodesRead(key);
+  const part = partOf(key);
+  let text = '在岛上搜寻线索';
+  const caveNodeUnread = !!(caveEntrance && caveEntrance.key === key && !state.storyNodes[caveEntrance.siteId]);
+  if (caveNodeUnread && read > 0) text = '去冰洞深处看看';
+  else if (read >= total && part) text = partUnlocked(part) ? '取回关键部件' : '回冰洞深处看看';
+  else if (read > 0) text = '继续追踪线索';
+  else if (key === 'signal') text = '去北面高地';
+  $('questList').innerHTML = '<li class="active">' + text + '</li>';
+  $('questCount').textContent = read + '/' + total;
+  $('chapterText').textContent = '第 ' + state.day + ' 天 · 寻找失事真相';
+  const loreLeft = STORY_DB[key].lore.filter(e => !state.lore[e.id]).length;
+  const tab = document.querySelector('.book-tab[data-tab="notes"]');
+  if (tab) tab.classList.toggle('has-new', loreLeft > 0);
 }
 
 function updateHUD() {
@@ -1396,7 +1400,8 @@ function updateHUD() {
   ['health', 'hunger', 'thirst', 'energy', 'warmth'].forEach(k => {
     const v = Math.round(clamp(s[k], 0, 100));
     $('v-' + k).textContent = v;
-    $('b-' + k).style.width = v + '%';
+    const cap = k === 'health' ? (state.maxHealth || 100) : 100;
+    $('b-' + k).style.width = clamp(v / cap * 100, 0, 100) + '%';
   });
   const hh = Math.floor(state.clock / 60) % 24;
   const mm = Math.floor(state.clock % 60);
@@ -1475,6 +1480,10 @@ function updateHUD() {
     currentPrompt = '';
   }
 
+  const clueNear = storySites.some(s => !state.storyNodes[s.id] && dist(state.player.x, state.player.y, s.x, s.y) < 100)
+    || loreSites.some(l => !l.got && dist(state.player.x, state.player.y, l.x, l.y) < 100);
+  const clueEl = $('clueHint');
+  if (clueEl) clueEl.classList.toggle('hidden', !clueNear);
   if (invDirty) renderInventory();
   refreshQuests();
 }
@@ -1635,7 +1644,7 @@ function hurtPlayer(amount, source) {
   state.invuln = 0.9;
   state.hurt = 0.95;
   state.shake = Math.max(state.shake, 0.6);
-  state.stats.health = clamp(state.stats.health - amount, 0, 100);
+  state.stats.health = clamp(state.stats.health - amount, 0, state.maxHealth);
   spawnBlood(state.player.x, state.player.y);
   floatText(state.player.x, state.player.y - 34, `-${amount} 生命`, '#e58a72');
   Sfx.hurt();
@@ -1827,6 +1836,11 @@ function getContext() {
   }
   const loreNear = nearestLore(62);
   if (loreNear) return { type: 'lore', site: loreNear, label: '阅读档案 · ' + loreNear.title };
+  const partNear = partSites.find(pp => !pp.taken && dist(p.x, p.y, pp.x, pp.y) < 62);
+  if (partNear) {
+    if (!partUnlocked(partNear)) return { type: 'partLocked', part: partNear, label: '这里空无一物' };
+    return { type: 'part', part: partNear, label: '取回 ' + ITEMS[partNear.item].name };
+  }
   const site = nearestStorySite();
   if (site) {
     return { type: 'story', site, label: (site.found ? '重读线索 · ' : '调查 · ') + site.name };
@@ -1874,6 +1888,8 @@ function interact() {
   }
   else if (c.type === 'caveExit') leaveCave();
   else if (c.type === 'lore') collectLore(c.site);
+  else if (c.type === 'part') collectPart(c.part);
+  else if (c.type === 'partLocked') log('这里空无一物，也许手记里有其他线索。', 'warn');
   else if (c.type === 'story') inspectStorySite(c.site);
   else if (c.type === 'wreck') lootWreck();
   else if (c.type === 'raft') repairRaft();
@@ -1940,12 +1956,8 @@ function lootWreck() {
   addItem('berries', 2);
   addItem('herb', 1);
   addItem('canvas', 1);
-  addItem('blackbox', 1);
   Sfx.playItem();
-  state.story.blackbox = true;
-  state.storyNodes.wreck_cockpit = true;
-  state.storyNodes.wreck_cargo = true;
-  state.stats.health = clamp(state.stats.health + 6, 0, 100);
+  state.stats.health = clamp(state.stats.health + 6, 0, state.maxHealth);
   log('拿到帆布和黑匣子', 'good');
   refreshQuests();
   showStory('CHAPTER I · 飞机残骸', '黑匣子还在响', [
@@ -2011,7 +2023,7 @@ function trySleep() {
   if (state.clock >= 19 * 60) state.day++;
   state.clock = 6 * 60;
   state.stats.energy = 100;
-  state.stats.health = clamp(state.stats.health + 10, 0, 100);
+  state.stats.health = clamp(state.stats.health + 10, 0, state.maxHealth);
   state.stats.hunger = clamp(state.stats.hunger - 18, 0, 100);
   state.stats.thirst = clamp(state.stats.thirst - 23, 0, 100);
   state.stats.warmth = clamp(state.stats.warmth + 26, 0, 100);
@@ -2106,8 +2118,8 @@ function useItem(id) {
     removeItem(id, 1);
     state.stats.hunger = clamp(state.stats.hunger + (f.hunger || 0), 0, 100);
     state.stats.thirst = clamp(state.stats.thirst + (f.thirst || 0), 0, 100);
-    if (id === 'cookedFish') { state.stats.health = clamp(state.stats.health + 5, 0, 100); state.stats.energy = clamp(state.stats.energy + 15, 0, 100); }
-    if (id === 'cookedMeat') { state.stats.health = clamp(state.stats.health + 8, 0, 100); state.stats.energy = clamp(state.stats.energy + 25, 0, 100); }
+    if (id === 'cookedFish') { state.stats.health = clamp(state.stats.health + 5, 0, state.maxHealth); state.stats.energy = clamp(state.stats.energy + 15, 0, 100); }
+    if (id === 'cookedMeat') { state.stats.health = clamp(state.stats.health + 8, 0, state.maxHealth); state.stats.energy = clamp(state.stats.energy + 25, 0, 100); }
     if (id === 'coconut' || id === 'berries') state.stats.energy = clamp(state.stats.energy + 5, 0, 100);
     floatText(state.player.x, state.player.y - 30,
       [f.hunger ? '+' + f.hunger + ' 饥饿' : '', f.thirst ? '+' + f.thirst + ' 口渴' : ''].filter(Boolean).join('  '),
@@ -2134,7 +2146,7 @@ function useItem(id) {
     const hadPoison = state.poison > 0;
     state.bleed = 0;
     state.poison = 0;
-    state.stats.health = clamp(state.stats.health + 5, 0, 100);
+    state.stats.health = clamp(state.stats.health + 5, 0, state.maxHealth);
     if (state.sick) {
       state.sick = false;
       log('草药解毒', 'good');
@@ -2291,14 +2303,18 @@ function generateCave(entry) {
   boat = null;
   storySites = [];
   const siteX = cx * TILE, siteY = (cy - 4) * TILE;
+  const caveKey = entry.key;
+  const caveNode = STORY_DB[caveKey].main.find(e => e.id === entry.siteId) || STORY_DB[caveKey].main[1];
   storySites.push({
-    id: entry.siteId,
-    name: entry.siteId === 'camp' ? '冰洞深处的祭坛' : '熔岩隧道的尽头',
-    kind: entry.siteId,
-    x: siteX,
-    y: siteY,
-    found: false
+    id: caveNode.id, islandKey: caveKey, name: caveNode.title,
+    kind: caveKey === 'mist' ? 'camp' : 'spark',
+    title: caveNode.title, carrier: caveNode.carrier,
+    text: caveNode.text, x: siteX, y: siteY, found: false
   });
+  const cavePartItem = caveKey === 'mist' ? 'coil' : 'spark';
+  let partX = siteX + 34, partY = siteY + 30;
+  if (!walkableAt(partX, partY)) { partX = siteX; partY = siteY + 34; }
+  partSites = [{ id: caveKey + '_part', item: cavePartItem, x: partX, y: partY, islandKey: caveKey, taken: false }];
   // 洞内少量资源
   const addCaveNode = (type, tx, ty) => {
     const t = map[ty] && map[ty][tx];
@@ -2367,6 +2383,9 @@ function collectLore(site) {
   if (!site || site.got) return;
   site.got = true;
   state.lore[site.id] = true;
+  state.maxHealth = (state.maxHealth || 100) + 5;
+  state.stats.health = clamp(state.stats.health + 5, 0, state.maxHealth);
+  floatText(state.player.x, state.player.y - 34, '生命上限+5', '#9ad7d9');
   Sfx.playItem();
   log('档案+1', 'good');
   const carrier = (LORE_INDEX[site.id] && LORE_INDEX[site.id].carrier) || '';
@@ -2529,37 +2548,43 @@ function missingStoryParts() {
 
 function storyTarget() {
   if (inCave) {
-    const cs = storySites[0];
-    if (cs) return { x: cs.x, y: cs.y, label: '冰洞深处' };
+    const cs = storySites.find(s => !state.storyNodes[s.id]);
+    if (cs) return { x: cs.x, y: cs.y, label: '线索' };
+    const cp = partOf(ISLANDS[state.currentIsland].key);
+    if (cp) return { x: cp.x, y: cp.y, label: '关键部件' };
   }
   if (beacon) return { x: beacon.x, y: beacon.y, label: '烽火台' };
   const dockTarget = label => dock ? { x: dock.x, y: dock.y, label } : null;
-  if (!state.story.blackbox) {
-    return wreck ? { x: wreck.x, y: wreck.y, label: '飞机残骸' } : dockTarget('码头');
+  const key = (ISLANDS[state.currentIsland] || ISLANDS[0]).key;
+  const unread = storySites.filter(s => !state.storyNodes[s.id]);
+  if (unread.length) {
+    if (unread.length === 1 && caveEntrance && unread[0].islandKey === caveEntrance.key) {
+      return { x: caveEntrance.x, y: caveEntrance.y, label: '冰洞入口' };
+    }
+    const near = unread.reduce((a, b) => {
+      const da = dist(state.player.x, state.player.y, a.x, a.y);
+      const db = dist(state.player.x, state.player.y, b.x, b.y);
+      return da <= db ? a : b;
+    });
+    return { x: near.x, y: near.y, label: '线索' };
   }
-  if (!state.story.coil) {
-    const camp = storySites.find(s => s.id === 'camp');
-    if (camp) return { x: camp.x, y: camp.y, label: '冰洞祭坛' };
-    if (caveEntrance && caveEntrance.siteId === 'camp') return { x: caveEntrance.x, y: caveEntrance.y, label: '冰洞入口' };
-    return dockTarget('码头 · 前往雾林岛');
+  if (caveEntrance && caveEntrance.key === key && !state.storyNodes[caveEntrance.siteId]) {
+    return { x: caveEntrance.x, y: caveEntrance.y, label: '冰洞入口' };
   }
-  if (!state.story.battery) {
-    const cave = storySites.find(s => s.id === 'cave');
-    return cave ? { x: cave.x, y: cave.y, label: '东侧海蚀洞' } : dockTarget('码头 · 前往环礁岛');
+  const part = partOf(key);
+  if (part) {
+    if (!partUnlocked(part)) {
+      if (caveEntrance && caveEntrance.key === key) return { x: caveEntrance.x, y: caveEntrance.y, label: '冰洞入口' };
+      return { x: part.x, y: part.y, label: '线索' };
+    }
+    return { x: part.x, y: part.y, label: '关键部件' };
   }
-  if (!state.story.fuel) {
-    const fuel = storySites.find(s => s.id === 'fuel');
-    return fuel ? { x: fuel.x, y: fuel.y, label: '沉船货舱' } : dockTarget('码头 · 前往沉船湾');
-  }
-  if (!state.story.spark) {
-    const spark = storySites.find(s => s.id === 'spark');
-    if (spark) return { x: spark.x, y: spark.y, label: '隧道尽头' };
-    if (caveEntrance && caveEntrance.siteId === 'spark') return { x: caveEntrance.x, y: caveEntrance.y, label: '冰洞入口' };
-    return dockTarget('码头 · 前往火山岛');
-  }
-  if (state.currentIsland === 5 && hill) {
-    return { x: hill.x, y: hill.y, label: '信号高地' };
-  }
+  if (!state.story.blackbox) return wreck ? { x: wreck.x, y: wreck.y, label: '飞机残骸' } : dockTarget('码头');
+  if (!state.story.coil) return dockTarget('码头 · 前往雾林岛');
+  if (!state.story.battery) return dockTarget('码头 · 前往环礁岛');
+  if (!state.story.fuel) return dockTarget('码头 · 前往沉船湾');
+  if (!state.story.spark) return dockTarget('码头 · 前往火山岛');
+  if (state.currentIsland === 5 && hill) return { x: hill.x, y: hill.y, label: '信号高地' };
   return dockTarget('码头 · 前往信号岛');
 }
 
@@ -2572,7 +2597,47 @@ function nearestStorySite(maxDist = 74) {
   return best;
 }
 
+function nodesRead(key) {
+  return STORY_DB[key].main.filter(e => state.storyNodes[e.id]).length;
+}
+function nodesDone(key) {
+  return nodesRead(key) >= STORY_DB[key].main.length;
+}
+function partOf(key) {
+  return partSites.find(p => p.islandKey === key && !p.taken) || null;
+}
+function partUnlocked(part) {
+  return !!part && nodesDone(part.islandKey);
+}
+function collectPart(part) {
+  if (!part || part.taken) return;
+  if (!nodesDone(part.islandKey)) {
+    log('这里空无一物，也许手记里有其他线索。', 'warn');
+    return;
+  }
+  part.taken = true;
+  addItem(part.item, 1);
+  Sfx.playItem();
+  const flag = { blackbox: 'blackbox', coil: 'coil', battery: 'battery', fuel: 'fuel', spark: 'spark' }[part.item];
+  if (flag) state.story[flag] = true;
+  refreshQuests();
+  log('拿到' + ITEMS[part.item].name, 'good');
+}
+
 function inspectStorySite(site) {
+  const first = !state.storyNodes[site.id];
+  if (first) {
+    state.storyNodes[site.id] = true;
+    site.found = true;
+    Sfx.playItem();
+    if (nodesDone(site.islandKey)) log('线索齐了', 'good');
+  }
+  const carrier = site.carrier ? '<span class="story-carrier">[' + site.carrier + ']</span>' : '';
+  showStory('CLUE · 线索', site.title, [carrier + site.text], () => refreshQuests());
+  refreshQuests();
+}
+
+function legacyInspectStorySite(site) {
   if (site.id === 'camp') {
     const first = !state.story.coil;
     if (first) {
@@ -3038,7 +3103,7 @@ function updateStats(dt) {
   if (s.energy <= 0) s.health -= 0.22 * dt;
   if (state.sick) { s.health -= 0.23 * dt; s.energy = clamp(s.energy - 0.07 * dt, 0, 100); }
   if (!state.sick && s.hunger > 55 && s.thirst > 55 && s.warmth > 55 && s.health < 100) s.health += 0.025 * dt;
-  s.health = clamp(s.health, 0, 100);
+  s.health = clamp(s.health, 0, state.maxHealth);
 
   // 状态警告
   const warn = (key, condition, text) => {
@@ -3169,14 +3234,14 @@ function update(dt) {
 
   if (state.bleed > 0) {
     state.bleed = Math.max(0, state.bleed - dt);
-    state.stats.health = clamp(state.stats.health - dt * 0.85, 0, 100);
+    state.stats.health = clamp(state.stats.health - dt * 0.85, 0, state.maxHealth);
     if (state.stats.health <= 0) { endGame(false); return; }
   }
 
   // 中毒：5 秒，每秒 0.5 血（草药可解）
   if (state.poison > 0) {
     state.poison = Math.max(0, state.poison - dt);
-    state.stats.health = clamp(state.stats.health - dt * 0.5, 0, 100);
+    state.stats.health = clamp(state.stats.health - dt * 0.5, 0, state.maxHealth);
     if (state.stats.health <= 0) { endGame(false); return; }
   }
 
@@ -3843,6 +3908,19 @@ function inCargoHold() {
   const site = storySites.find(s => s.id === 'fuel');
   if (!site) return false;
   return Math.abs(state.player.x - site.x) < 150 && Math.abs(state.player.y - site.y) < 130;
+}
+
+function drawPart(part) {
+  const pulse = 0.5 + Math.sin(tNow * 4) * 0.5;
+  ctx.save();
+  ctx.translate(part.x, part.y);
+  ctx.shadowColor = 'rgba(240,205,120,' + (0.5 + pulse * 0.5) + ')';
+  ctx.shadowBlur = 14 + pulse * 12;
+  ctx.fillStyle = '#d8c48a';
+  ctx.beginPath();
+  ctx.moveTo(0, -12); ctx.lineTo(10, 0); ctx.lineTo(0, 12); ctx.lineTo(-10, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
 }
 
 function drawCaveEntrance() {
@@ -4822,6 +4900,7 @@ function render() {
   walls.forEach(w => drawables.push({ y: w.y, fn: () => drawWall(w) }));
   traps.forEach(tr => drawables.push({ y: tr.y, fn: () => drawTrap(tr) }));
   loreSites.forEach(l => { if (!l.got) drawables.push({ y: l.y, fn: () => drawLore(l) }); });
+  partSites.forEach(pp => { if (!pp.taken && partUnlocked(pp)) drawables.push({ y: pp.y, fn: () => drawPart(pp) }); });
   enemies.forEach(e => drawables.push({ y: e.y, fn: () => drawEnemy(e) }));
   if (beacon) drawables.push({ y: beacon.y, fn: drawBeacon });
   drawables.push({ y: state.player.y, fn: drawPlayer });
