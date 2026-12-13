@@ -75,6 +75,11 @@ let particles = [];
 let walls = [];
 let traps = [];
 let loreSites = [];
+let caveEntrance = null;
+let caveBack = { x: 0, y: 0 };
+let inCave = false;
+let caveReturnIsland = 0;
+let caveParticles = [];
 let seed = 20261103;
 let tNow = 0;
 let lastTime = performance.now();
@@ -617,6 +622,9 @@ function generateWorld(islandIndex = 0) {
   walls = [];
   traps = [];
   loreSites = [];
+  caveEntrance = null;
+  inCave = false;
+  caveParticles = [];
   rocks = [];
   state.rockTimer = 15;
   wreck = null;
@@ -827,14 +835,24 @@ function generateWorld(islandIndex = 0) {
       siteTile = fallback.sort((a, b) => side === 'west' ? a.x - b.x : b.x - a.x)[0] || null;
     }
     if (siteTile) {
-      storySites.push({
-        id: profile.site,
-        name: ({ camp: '西岸废弃营地', cave: '东侧海蚀洞', fuel: '沉船货舱', spark: '火山观测站' })[profile.site],
-        kind: profile.site,
-        x: (siteTile.x + 0.5) * TILE,
-        y: (siteTile.y + 0.5) * TILE,
-        found: false
-      });
+      if (profile.key === 'mist' || profile.key === 'ash') {
+        // 这两个岛的零件在冰洞深处，岛上只留下入口
+        caveEntrance = {
+          x: (siteTile.x + 0.5) * TILE,
+          y: (siteTile.y + 0.5) * TILE,
+          key: profile.key,
+          siteId: profile.site
+        };
+      } else {
+        storySites.push({
+          id: profile.site,
+          name: ({ camp: '西岸废弃营地', cave: '东侧海蚀洞', fuel: '沉船货舱', spark: '火山观测站' })[profile.site],
+          kind: profile.site,
+          x: (siteTile.x + 0.5) * TILE,
+          y: (siteTile.y + 0.5) * TILE,
+          found: false
+        });
+      }
     }
   }
 
@@ -1802,6 +1820,11 @@ function getContext() {
       label: (state.tools.spear ? '用长矛攻击 ' : '用木棍攻击 ') + enemy.name + (state.tools.spear ? '' : '（危险）')
     };
   }
+  if (inCave) {
+    if (dist(p.x, p.y, caveBack.x, caveBack.y) < 70) return { type: 'caveExit', label: '离开冰洞' };
+  } else if (caveEntrance && dist(p.x, p.y, caveEntrance.x, caveEntrance.y) < 70) {
+    return { type: 'cave', label: '按 E 进入地下冰洞（极寒）' };
+  }
   const loreNear = nearestLore(62);
   if (loreNear) return { type: 'lore', site: loreNear, label: '阅读档案 · ' + loreNear.title };
   const site = nearestStorySite();
@@ -1845,6 +1868,11 @@ function interact() {
   const c = getContext();
   if (!c) return;
   if (c.type === 'enemy') attackEnemy(c.enemy);
+  else if (c.type === 'cave') {
+    if (!state.tools.torch) log('里面太黑了，你需要火把才能进洞。', 'warn');
+    else enterCave();
+  }
+  else if (c.type === 'caveExit') leaveCave();
   else if (c.type === 'lore') collectLore(c.site);
   else if (c.type === 'story') inspectStorySite(c.site);
   else if (c.type === 'wreck') lootWreck();
@@ -2230,6 +2258,101 @@ function renderNoteDetail() {
     + '<p>' + e.text + '</p>';
 }
 
+function generateCave(entry) {
+  const W = MAP_W, H = MAP_H;
+  map = [];
+  for (let y = 0; y < H; y++) {
+    map[y] = [];
+    for (let x = 0; x < W; x++) {
+      map[y][x] = { type: 'rock', solid: true, v: hash2(x, y) };
+    }
+  }
+  const cx = Math.floor(W / 2), cy = Math.floor(H / 2);
+  for (let y = 5; y < H - 5; y++) {
+    for (let x = 5; x < W - 5; x++) {
+      const dx = (x - cx) / 21, dy = (y - cy) / 12;
+      if (dx * dx + dy * dy < 0.92 + hash2(x * 1.7, y * 2.3) * 0.22) {
+        map[y][x] = { type: 'sand', solid: false, v: hash2(x * 3.1, y * 1.9) };
+      }
+    }
+  }
+  reachable = [];
+  nodes = [];
+  fires = [];
+  shelters = [];
+  enemies = [];
+  walls = [];
+  traps = [];
+  loreSites = [];
+  wreck = null;
+  hill = null;
+  beacon = null;
+  dock = null;
+  boat = null;
+  storySites = [];
+  const siteX = cx * TILE, siteY = (cy - 4) * TILE;
+  storySites.push({
+    id: entry.siteId,
+    name: entry.siteId === 'camp' ? '冰洞深处的祭坛' : '熔岩隧道的尽头',
+    kind: entry.siteId,
+    x: siteX,
+    y: siteY,
+    found: false
+  });
+  // 洞内少量资源
+  const addCaveNode = (type, tx, ty) => {
+    const t = map[ty] && map[ty][tx];
+    if (!t || t.solid) return;
+    const def = NODE_DEFS[type];
+    nodes.push({
+      id: ++nodeId, type, tx, ty,
+      x: tx * TILE + TILE / 2, y: ty * TILE + TILE / 2,
+      uses: def.uses, maxUses: def.uses, regrowAt: 0, phase: rand() * 6.28
+    });
+  };
+  [[-6, 4, 'rock'], [7, 3, 'rock'], [-8, -2, 'herb'], [9, -3, 'herb']].forEach(([ox, oy, type]) => {
+    addCaveNode(type, cx + ox, cy + oy);
+  });
+  const bx = cx * TILE, by = (cy + 8) * TILE;
+  caveBack = { x: bx, y: by };
+  state.player.x = bx;
+  state.player.y = by;
+  camera.x = clamp(bx - VW / 2, 0, Math.max(0, WORLD_W - VW));
+  camera.y = clamp(by - VH / 2, 0, Math.max(0, WORLD_H - VH));
+  camera.tx = camera.x;
+  camera.ty = camera.y;
+  caveParticles = [];
+  inCave = true;
+}
+
+function enterCave() {
+  if (!caveEntrance) return;
+  caveReturnIsland = state.currentIsland;
+  saveCurrentIsland();
+  generateCave(caveEntrance);
+  state.phase = 'playing';
+  log('进洞了', 'good');
+  Sfx.playItem();
+  refreshQuests();
+  updateHUD();
+}
+
+function leaveCave() {
+  if (!inCave) return;
+  const back = caveEntrance;
+  inCave = false;
+  loadIsland(caveReturnIsland);
+  if (back) {
+    state.player.x = back.x;
+    state.player.y = back.y + 30;
+    camera.x = clamp(state.player.x - VW / 2, 0, Math.max(0, WORLD_W - VW));
+    camera.y = clamp(state.player.y - VH / 2, 0, Math.max(0, WORLD_H - VH));
+    camera.tx = camera.x;
+    camera.ty = camera.y;
+  }
+  log('出洞了', 'good');
+}
+
 function nearestLore(maxDist = 60) {
   let best = null, bd = maxDist;
   for (const l of loreSites) {
@@ -2405,6 +2528,10 @@ function missingStoryParts() {
 }
 
 function storyTarget() {
+  if (inCave) {
+    const cs = storySites[0];
+    if (cs) return { x: cs.x, y: cs.y, label: '冰洞深处' };
+  }
   if (beacon) return { x: beacon.x, y: beacon.y, label: '烽火台' };
   const dockTarget = label => dock ? { x: dock.x, y: dock.y, label } : null;
   if (!state.story.blackbox) {
@@ -2412,7 +2539,9 @@ function storyTarget() {
   }
   if (!state.story.coil) {
     const camp = storySites.find(s => s.id === 'camp');
-    return camp ? { x: camp.x, y: camp.y, label: '西岸营地' } : dockTarget('码头 · 前往雾林岛');
+    if (camp) return { x: camp.x, y: camp.y, label: '冰洞祭坛' };
+    if (caveEntrance && caveEntrance.siteId === 'camp') return { x: caveEntrance.x, y: caveEntrance.y, label: '冰洞入口' };
+    return dockTarget('码头 · 前往雾林岛');
   }
   if (!state.story.battery) {
     const cave = storySites.find(s => s.id === 'cave');
@@ -2424,7 +2553,9 @@ function storyTarget() {
   }
   if (!state.story.spark) {
     const spark = storySites.find(s => s.id === 'spark');
-    return spark ? { x: spark.x, y: spark.y, label: '火山观测站' } : dockTarget('码头 · 前往火山岛');
+    if (spark) return { x: spark.x, y: spark.y, label: '隧道尽头' };
+    if (caveEntrance && caveEntrance.siteId === 'spark') return { x: caveEntrance.x, y: caveEntrance.y, label: '冰洞入口' };
+    return dockTarget('码头 · 前往火山岛');
   }
   if (state.currentIsland === 5 && hill) {
     return { x: hill.x, y: hill.y, label: '信号高地' };
@@ -3053,6 +3184,11 @@ function update(dt) {
   updateRocks(dt);
   updateSuffocation(dt);
   updateParticles(dt);
+  if (caveEntrance && !inCave) {
+    if (Math.random() < dt * 8) caveParticles.push({ x: caveEntrance.x + (Math.random() * 40 - 20), y: caveEntrance.y + 6, vy: -14 - Math.random() * 16, life: 1.6 });
+    caveParticles.forEach(p => { p.y += p.vy * dt; p.life -= dt; });
+    caveParticles = caveParticles.filter(p => p.life > 0);
+  }
   Sfx.ambientTick(!!state.tools.torch || litFireNear());
 
   updatePlayer(dt);
@@ -3707,6 +3843,56 @@ function inCargoHold() {
   const site = storySites.find(s => s.id === 'fuel');
   if (!site) return false;
   return Math.abs(state.player.x - site.x) < 150 && Math.abs(state.player.y - site.y) < 130;
+}
+
+function drawCaveEntrance() {
+  const e = caveEntrance;
+  const pulse = 0.5 + Math.sin(tNow * 1.6) * 0.5;
+  ctx.save();
+  ctx.translate(e.x, e.y);
+  // 蓝色微光
+  const glow = ctx.createRadialGradient(0, 0, 6, 0, 0, 90);
+  glow.addColorStop(0, 'rgba(150,220,240,' + (0.16 + pulse * 0.1) + ')');
+  glow.addColorStop(1, 'rgba(120,190,220,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath(); ctx.arc(0, 0, 90, 0, Math.PI * 2); ctx.fill();
+  // 霜圈
+  ctx.strokeStyle = 'rgba(210,240,250,.28)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(0, 6, 34, 14, 0, 0, Math.PI * 2); ctx.stroke();
+  // 黑色裂隙
+  ctx.fillStyle = '#05080a';
+  ctx.beginPath();
+  ctx.moveTo(-22, 10);
+  ctx.lineTo(-14, -12); ctx.lineTo(-6, -22); ctx.lineTo(2, -10);
+  ctx.lineTo(10, -18); ctx.lineTo(16, 2); ctx.lineTo(22, 10);
+  ctx.quadraticCurveTo(0, 18, -22, 10);
+  ctx.closePath(); ctx.fill();
+  // 冰晶
+  ctx.fillStyle = 'rgba(150,220,245,.75)';
+  [[-26, -6, -0.4], [-19, 4, -0.2], [18, -4, 0.3]].forEach(([x, y, r]) => {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(r);
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(3, 0); ctx.lineTo(0, 8); ctx.lineTo(-3, 0); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  });
+  ctx.restore();
+  ctx.fillStyle = 'rgba(200,235,245,.7)';
+  ctx.font = '9px "Microsoft YaHei",sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('冰洞', e.x, e.y - 32);
+}
+
+function inCaveDarkness() {
+  const ps = worldToScreen(state.player.x, state.player.y);
+  const alt = state.tools.torch ? 200 : 78;
+  const g = ctx.createRadialGradient(ps.x, ps.y, alt * 0.16, ps.x, ps.y, alt);
+  g.addColorStop(0, 'rgba(4,10,16,.30)');
+  g.addColorStop(0.6, 'rgba(4,10,16,.90)');
+  g.addColorStop(1, 'rgba(2,6,10,.99)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, VW, VH);
+  ctx.fillStyle = 'rgba(90,150,180,.06)';
+  ctx.fillRect(0, 0, VW, VH);
 }
 
 function drawLore(l) {
@@ -4620,6 +4806,7 @@ function render() {
   drawTiles();
   drawHillMarker();
   drawStorySites();
+  if (caveEntrance && !inCave) drawCaveEntrance();
   drawDock();
   if (boat) drawBoat();
   drawWreck();
@@ -4645,6 +4832,7 @@ function render() {
   ctx.restore();
 
   drawNight();
+  if (inCave) inCaveDarkness();
   drawSanity();
   if (inCargoHold()) {
     const ps = worldToScreen(state.player.x, state.player.y);
@@ -4704,6 +4892,11 @@ function render() {
   }
   drawFloats();
   drawParticles();
+  caveParticles.forEach(p => {
+    const sp = worldToScreen(p.x, p.y);
+    ctx.fillStyle = 'rgba(220,240,250,' + Math.max(0, p.life / 1.6) * 0.5 + ')';
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, 2, 0, Math.PI * 2); ctx.fill();
+  });
   drawVignette();
   drawGrain();
   // 雾林：整屏浓雾
@@ -4751,7 +4944,7 @@ function unlockAchievement(id, title) {
 const END_TEXT = '刺眼的探照灯从海平线上扫来，伴随着低沉的汽笛声。你瘫坐在高地上，看着烽火台最后一根木柴烧成灰烬。救援船的舷梯放了下来……你活下来了，但那些被埋在火山灰和旧日志里的秘密，也许永远都不会有人知道了。';
 
 function saveGame() {
-  if (state.phase !== 'playing' || state.escapeMode) return false;
+  if (state.phase !== 'playing' || state.escapeMode || inCave) return false;
   try {
     saveCurrentIsland();
     // 深拷贝后剔除临时数据；islandCache 是 Map，序列化前转数组
