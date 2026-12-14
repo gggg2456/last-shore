@@ -3313,7 +3313,6 @@ function update(dt) {
   }
 
   // 中毒：5 秒，每秒 0.5 血（草药可解）
-  if (s.hunger <= 0 || s.thirst <= 0) s.energy = Math.min(s.energy, 50);
   if (state.poison > 0) {
     state.poison = Math.max(0, state.poison - dt);
     state.stats.health = clamp(state.stats.health - dt * 0.5, 0, state.maxHealth);
