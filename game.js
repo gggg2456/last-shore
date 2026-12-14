@@ -191,6 +191,7 @@ const Sfx = {
   hurt() { this.tone('sawtooth', 300, 100, 0.2, 0.3); },
   playItem() { this.tone('sine', 600, 1200, 0.15, 0.28); },
   savageCry() { this.tone('sawtooth', 520, 170, 0.35, 0.15); },
+  pant() { this.tone('sawtooth', 120, 60, 0.42, 0.13); },
   heartbeat() { this.tone('sine', 64, 38, 0.14, 0.32); },
   alarm() {
     this.tone('square', 880, 440, 0.45, 0.2);
@@ -1438,6 +1439,8 @@ function updateHUD() {
     tags += '<span class="tag cold">野兽逼近</span>';
   }
   $('statusTags').innerHTML = tags;
+  const energyStat = document.querySelector('.stat[data-k="energy"]');
+  if (energyStat) energyStat.classList.toggle('exhausted', s.energy <= 0);
   const debuffs = [];
   if (state.bleed > 0) debuffs.push({ icon: '🩸', name: '流血', time: Math.ceil(state.bleed), tip: '持续掉血 · 体力消耗×2 · 疾跑加剧 · 草药/睡眠可解' });
   if (state.poison > 0) debuffs.push({ icon: '☠️', name: '中毒', time: Math.ceil(state.poison), tip: '移速 -20% · 持续掉血 · 只能靠草药' });
@@ -1610,7 +1613,16 @@ function attackEnemy(e) {
   if (state.attackCd > 0) return;
   const p = state.player;
   const spear = !!state.tools.spear;
-  const damage = state.stats.warmth < 20 ? Math.max(1, Math.round((spear ? 2 : 1) * 0.5)) : (spear ? 2 : 1);
+  const exhausted = state.stats.energy <= 0;
+  if (exhausted && Math.random() < 0.5) {
+    state.attackCd = 0.45;
+    p.dir = Math.atan2(e.y - p.y, e.x - p.x);
+    floatText(e.x, e.y - 24, 'MISS（脱力）', '#c9b18a');
+    log('脱力，打空了', 'bad');
+    return;
+  }
+  let damage = state.stats.warmth < 20 ? Math.max(1, Math.round((spear ? 2 : 1) * 0.5)) : (spear ? 2 : 1);
+  if (exhausted) damage = Math.max(1, Math.round(damage * 0.5));
   state.attackCd = 0.45;
   state.stats.energy = clamp(state.stats.energy - 1.5, 0, 100);
   p.dir = Math.atan2(e.y - p.y, e.x - p.x);
@@ -1926,6 +1938,10 @@ function interact() {
 
 function gatherNode(n) {
   if (n.uses <= 0) return;
+  if (state.stats.energy <= 0) {
+    log('你连举起工具的力气都没有了。', 'bad');
+    return;
+  }
   const p = state.player;
   p.dir = Math.atan2(n.y - p.y, n.x - p.x);
   // 先记住这一下有没有用斧头：奖励按本次挥砍结算，磨损放到结算之后再扣，
@@ -3087,7 +3103,7 @@ function updatePlayer(dt) {
   speed *= slowMul;
   // 多重减益不乘算到底：保底 40% 基础移速
   speed = Math.max(speed, baseWalk * 0.4);
-  if (state.stats.energy <= 0) speed *= 0.58;
+  if (state.stats.energy <= 0) speed *= 0.7;
   if (state.resting) speed *= 0.5;
   if (state.hellMode) speed *= 2;
   const nx = p.x + dx * speed * dt;
@@ -3303,6 +3319,19 @@ function update(dt) {
     if (state.stats.health <= 0) { endGame(false); return; }
   }
 
+  if (state.stats.energy <= 0) {
+    if (!state.exhaustedLogged) {
+      state.exhaustedLogged = true;
+      log('精疲力竭！你需要吃东西或回营地休息。', 'bad');
+    }
+    state.pantT = (state.pantT || 0) - dt;
+    if (state.pantT <= 0) {
+      state.pantT = 2.4;
+      Sfx.pant();
+    }
+  } else if (state.stats.energy > 10) {
+    state.exhaustedLogged = false;
+  }
   if (state.day >= 10) unlockAchievement('survivor', '活过 10 天');
   updateRocks(dt);
   updateSuffocation(dt);
@@ -4540,6 +4569,13 @@ function drawGrain() {
 }
 
 function drawDebuffOverlay() {
+  if (state.stats.energy <= 0) {
+    const g = ctx.createRadialGradient(VW / 2, VH / 2, Math.min(VW, VH) * 0.22, VW / 2, VH / 2, Math.max(VW, VH) * 0.68);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,.62)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, VW, VH);
+  }
   if (state.poison > 0) {
     const g = ctx.createRadialGradient(VW / 2, VH / 2, Math.min(VW, VH) * 0.30, VW / 2, VH / 2, Math.max(VW, VH) * 0.72);
     g.addColorStop(0, 'rgba(60,140,70,0)');

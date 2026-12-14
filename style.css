@@ -900,3 +900,8 @@ body.mode-mobile .vol-slider{width:58px}
 .debuff{animation:debuffBreath 2.2s ease-in-out infinite}
 @keyframes debuffBreath{0%,100%{opacity:1}50%{opacity:.7}}
 @media (prefers-reduced-motion: reduce){.debuff{animation:none}}
+
+.stat.exhausted .bar i{background:#c0392b!important;animation:energyDanger .55s ease-in-out infinite}
+.stat.exhausted .stat-head b{color:#ff6a52}
+@keyframes energyDanger{50%{opacity:.22}}
+@media (prefers-reduced-motion: reduce){.stat.exhausted .bar i{animation:none}}
