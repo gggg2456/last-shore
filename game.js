@@ -2819,6 +2819,12 @@ function repairRaft() {
   refreshQuests();
 }
 
+function islandNeed(index) {
+  if (!state.story.raftFixed) return '修复木筏';
+  const req = islandRequirement(index);
+  return req ? req.replace(/^需要/, '') : '';
+}
+
 function renderMap() {
   const grid = $('mapGrid');
   grid.innerHTML = ISLANDS.map((isl, i) => {
@@ -2829,8 +2835,8 @@ function renderMap() {
       <span class="island-index">0${i + 1}</span>
       <span class="island-name">${isl.name}${current ? '<em>当前位置</em>' : ''}</span>
       <small>${isl.en}</small>
-      <p>${unlocked ? isl.intro : islandRequirement(i) + '。沿着主线继续探索。'}</p>
-      <span class="island-state">${current ? '停泊中' : visited ? '已探索 · 可再次前往' : unlocked ? '可航行' : '未解锁'}</span>
+      <p>${unlocked ? isl.intro : '先在【手记】里找到线索，再准备出海。'}</p>
+      <span class="island-state">${current ? '停泊中' : visited ? '已探索 · 可再次前往' : unlocked ? '可航行' : '需要：' + islandNeed(i)}</span>
     </button>`;
   }).join('');
 }
@@ -2838,8 +2844,12 @@ function renderMap() {
 function travelTo(index) {
   if (index === state.currentIsland) { closeMap(); return; }
   if (beacon) { log('不能离岛', 'warn'); return; }
+  if (!state.story.raftFixed) {
+    log('需要先修复木筏', 'warn');
+    return;
+  }
   if (!islandUnlocked(index)) {
-    log(islandRequirement(index) + '，还不能前往' + ISLANDS[index].name + '。', 'warn');
+    log('需要：' + islandNeed(index), 'warn');
     return;
   }
   startSailing(index);
