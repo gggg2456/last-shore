@@ -104,7 +104,7 @@ window.addEventListener('unhandledrejection', function (e) {
     <div class="panel-title"><span>主线 · 生存目标</span><span id="questCount">0/10</span></div>
     <div id="chapterText" class="chapter-text">第一章 · 残骸</div>
     <ol id="questList"></ol>
-    <div id="compass">
+    <div id="compass" class="hidden">
       <div class="compass-row"><span class="compass-arrow" id="compassArrow">➤</span><span id="compassLabel">信号高地</span><b id="compassDist">-- m</b></div>
       <div class="compass-track"><i id="compassBar"></i></div>
     </div>
@@ -117,11 +117,10 @@ window.addEventListener('unhandledrejection', function (e) {
     <small id="fuelText">烽火燃料 50 秒</small>
   </div>
 
-  <div id="mobileCompass" class="mobile-only"><span class="compass-arrow" id="mcArrow">➤</span><span id="mcLabel">信号高地</span><b id="mcDist">-- m</b></div>
+  <div id="mobileCompass" class="mobile-only hidden"><span class="compass-arrow" id="mcArrow">➤</span><span id="mcLabel">信号高地</span><b id="mcDist">-- m</b></div>
 
   <div id="log"></div>
 
-  <div id="clueHint" class="hidden">前方似乎有线索</div>
 <div id="prompt" class="hidden"><kbd>E</kbd><span id="promptText"></span></div>
 
   <div id="touchUI" class="mobile-only">

@@ -883,8 +883,6 @@ body.mode-mobile .vol-slider{width:58px}
 .book-tab.has-new::after{content:"";position:absolute;top:4px;right:5px;width:6px;height:6px;border-radius:50%;background:#e0503a;box-shadow:0 0 8px rgba(224,80,58,.9);animation:redDot 1.1s ease-in-out infinite}
 @keyframes redDot{50%{opacity:.25}}
 
-#clueHint{position:fixed;left:50%;bottom:26%;transform:translateX(-50%);z-index:30;font-size:10px;letter-spacing:2px;color:rgba(235,225,195,.8);text-shadow:0 0 10px rgba(0,0,0,.9);pointer-events:none;animation:cluePulse 2.2s ease-in-out infinite}
-@keyframes cluePulse{50%{opacity:.45}}
 
 .achieve-record{margin-top:-8px;color:#8b9a8e}
 .achieve-record b{color:#e4c07a}

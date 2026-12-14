@@ -1458,20 +1458,9 @@ function updateHUD() {
   else if (s.energy < 20) body = '精疲力竭';
   $('bodyState').textContent = body;
 
-  const target = storyTarget();
-  if (target) {
-    const dx = target.x - state.player.x;
-    const dy = target.y - state.player.y;
-    const d = Math.round(Math.hypot(dx, dy) / 16);
-    $('compassArrow').style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-    $('compassLabel').textContent = target.label;
-    $('compassDist').textContent = d + ' m';
-    $('compassBar').style.width = clamp(100 - d / 11, 4, 100) + '%';
-    $('mcArrow').style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
-    $('mcLabel').textContent = target.label;
-    $('mcDist').textContent = d + ' m';
-  }
-  $('compass').style.opacity = target ? '1' : '.35';
+  // 探索引导交给【手记】：不再显示常驻雷达/距离
+  $('compass').classList.add('hidden');
+  $('mobileCompass').classList.add('hidden');
 
   const restTouch = document.querySelector('[data-touch="rest"]');
   if (restTouch) restTouch.classList.toggle('active', state.resting);
@@ -1504,10 +1493,6 @@ function updateHUD() {
     currentPrompt = '';
   }
 
-  const clueNear = storySites.some(s => !state.storyNodes[s.id] && dist(state.player.x, state.player.y, s.x, s.y) < 100)
-    || loreSites.some(l => !l.got && dist(state.player.x, state.player.y, l.x, l.y) < 100);
-  const clueEl = $('clueHint');
-  if (clueEl) clueEl.classList.toggle('hidden', !clueNear);
   if (invDirty) renderInventory();
   refreshQuests();
 }
@@ -2849,7 +2834,6 @@ const CAT_OF = { campfire: '生存', shelter: '生存', tea: '生存', splint: '
 
 function recipeLocked(r) {
   if (r.id === 'wall' || r.id === 'trap') return !state.tools.axe;
-  if (r.id === 'torch') return !state.story.fuel;
   if (r.id === 'beacon') return !allStoryParts();
   return false;
 }
